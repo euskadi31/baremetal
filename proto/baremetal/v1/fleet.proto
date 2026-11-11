@@ -1,0 +1,131 @@
+syntax = "proto3";
+
+package baremetal.v1;
+
+option go_package = "github.com/euskadi31/baremetal/proto/baremetal/v1;baremetalv1";
+
+// Enrollment is served on the controller's TLS port. It is reachable without a
+// client certificate because its purpose is to obtain one; every call is
+// authorized by a one-time enrollment token.
+service Enrollment {
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+
+// Fleet is the long-lived agent connection. The agent always dials the
+// controller; the controller never connects to agents. Calls require a client
+// certificate issued by the controller's CA.
+service Fleet {
+  rpc Connect(stream AgentMessage) returns (stream ControllerMessage);
+}
+
+message EnrollRequest {
+  string token_secret = 1;
+  // SHA-256 fingerprint (hex) of the CA the token was issued by; the controller
+  // rejects tokens meant for another controller.
+  string controller_fingerprint = 2;
+  string node_name = 3;
+  // DER-encoded PKCS#10 certificate request for the agent's own key pair.
+  bytes csr_der = 4;
+}
+
+message EnrollResponse {
+  string node_id = 1;
+  bytes client_cert_pem = 2;
+  bytes ca_pem = 3;
+}
+
+message Resources {
+  int64 cpu_milli = 1;
+  int64 memory_bytes = 2;
+  int64 disk_bytes = 3;
+}
+
+message NodeInfo {
+  string id = 1;
+  string name = 2;
+  string os = 3;
+  string arch = 4;
+  repeated string executors = 5;
+  map<string, string> labels = 6;
+  Resources capacity = 7;
+  int32 max_runners = 8;
+  double cpu_overcommit = 9;
+  string version = 10;
+}
+
+message StartRunner {
+  string runner_id = 1;
+  string pool_id = 2;
+  string runner_name = 3;
+  string executor = 4;
+  string image = 5;
+  string runner_version = 6;
+  Resources resources = 7;
+  // Short-lived single-use JIT configuration: the only GitHub credential an
+  // agent ever receives.
+  string jit_config = 8;
+}
+
+message StopRunner {
+  string runner_id = 1;
+}
+
+message Event {
+  string runner_id = 1;
+  string kind = 2;
+  int32 exit_code = 3;
+  bool forced = 4;
+  string error = 5;
+}
+
+message RunnerStatus {
+  string runner_id = 1;
+  string phase = 2;
+}
+
+// Report is the agent's full runner inventory. It doubles as the heartbeat.
+message Report {
+  repeated RunnerStatus runners = 1;
+}
+
+message Hello {
+  NodeInfo info = 1;
+}
+
+message CommandResult {
+  uint64 request_id = 1;
+  // Empty on success.
+  string error = 2;
+}
+
+message AgentMessage {
+  oneof msg {
+    Hello hello = 1;
+    Event event = 2;
+    Report report = 3;
+    CommandResult result = 4;
+  }
+}
+
+message HelloAck {
+  bool accepted = 1;
+  string error = 2;
+  string node_id = 3;
+}
+
+// Command carries exactly one well-defined lifecycle operation. There is no
+// arbitrary command execution in this protocol.
+message Command {
+  uint64 request_id = 1;
+  oneof op {
+    StartRunner start = 2;
+    StopRunner stop = 3;
+  }
+}
+
+message ControllerMessage {
+  oneof msg {
+    HelloAck hello_ack = 1;
+    Command command = 2;
+  }
+}
