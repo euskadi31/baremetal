@@ -1,0 +1,43 @@
+name: Platform compatibility report
+description: Baremetal does or does not work on a specific OS / hardware / toolchain
+labels: [platform]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Baremetal is validated on a limited set of real platforms (see docs/testing.md). Reports of **working** setups are as useful as failures.
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: macOS 15.4 / Ubuntu 24.04 / Windows 11 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: CPU architecture
+      options: [amd64, arm64]
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: [Works, Works with workarounds, Fails]
+    validations:
+      required: true
+  - type: dropdown
+    id: executor
+    attributes:
+      label: Executor tested
+      options: [native, user, container]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Service mode (systemd / launchd agent or daemon / Windows service), toolchains involved (Xcode, Docker/Podman, .NET runner dependencies), workarounds, `baremetal doctor` output (redacted).
+    validations:
+      required: true

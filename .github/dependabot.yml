@@ -1,0 +1,23 @@
+# Dependency update policy (see CONTRIBUTING.md): weekly, grouped, reviewed by a
+# human. GitHub Actions are pinned by full commit SHA with a version comment;
+# Dependabot bumps both together.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"

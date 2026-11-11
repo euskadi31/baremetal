@@ -1,0 +1,136 @@
+/* Baremetal website: static, no framework, no build step. */
+
+:root {
+  /* Raw color values for each scheme; light-dark() below is progressive enhancement. */
+  --bg-light: #ffffff;
+  --bg-dark: #0f1419;
+  --surface-light: #f4f6f8;
+  --surface-dark: #18202a;
+  --text-light: #1a2230;
+  --text-dark: #e6edf3;
+  --muted-light: #4b5868;
+  --muted-dark: #9aa7b6;
+  --border-light: #d5dbe3;
+  --border-dark: #2b3644;
+  --accent-light: #0a58ca;
+  --accent-dark: #6cb2ff;
+  --warn-bg-light: #fff4d6;
+  --warn-bg-dark: #3a2f10;
+  --warn-border-light: #d9a400;
+  --warn-border-dark: #b88a00;
+
+  --bg: var(--bg-light);
+  --surface: var(--surface-light);
+  --text: var(--text-light);
+  --muted: var(--muted-light);
+  --border: var(--border-light);
+  --accent: var(--accent-light);
+  --warn-bg: var(--warn-bg-light);
+  --warn-border: var(--warn-border-light);
+
+  /* Fallback for browsers without light-dark(). */
+  @media (prefers-color-scheme: dark) {
+    --bg: var(--bg-dark);
+    --surface: var(--surface-dark);
+    --text: var(--text-dark);
+    --muted: var(--muted-dark);
+    --border: var(--border-dark);
+    --accent: var(--accent-dark);
+    --warn-bg: var(--warn-bg-dark);
+    --warn-border: var(--warn-border-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --text: light-dark(var(--text-light), var(--text-dark));
+    --muted: light-dark(var(--muted-light), var(--muted-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --warn-bg: light-dark(var(--warn-bg-light), var(--warn-bg-dark));
+    --warn-border: light-dark(var(--warn-border-light), var(--warn-border-dark));
+  }
+
+  color-scheme: light dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border) var(--surface);
+
+  --max: 64rem;
+  --gutter: 1rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a { color: var(--accent); text-underline-offset: 0.15em; }
+a:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  inset-inline-start: var(--gutter);
+  inset-block-start: -4rem;
+  background: var(--surface);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border);
+  z-index: 10;
+}
+.skip:focus { inset-block-start: var(--gutter); }
+
+.wrap { max-width: var(--max); margin-inline: auto; padding-inline: var(--gutter); }
+
+header.site { border-block-end: 1px solid var(--border); }
+header.site .wrap {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.5rem 1.5rem; padding-block: 0.75rem;
+}
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none; }
+.brand img { inline-size: 1.75rem; block-size: 1.75rem; }
+nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.1rem; }
+nav a { text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+
+.hero { padding-block: 3rem 2rem; }
+h1 { font-size: clamp(2rem, 1rem + 4vw, 3.5rem); line-height: 1.15; margin: 0 0 1rem; }
+.lead { font-size: clamp(1.1rem, 1rem + 0.5vw, 1.35rem); color: var(--muted); max-inline-size: 42rem; margin: 0; }
+
+section { padding-block: 2rem; border-block-start: 1px solid var(--border); }
+h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 2rem); margin: 0 0 1rem; }
+h3 { margin: 1.5rem 0 0.5rem; }
+
+pre, code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.92em; }
+code { background: var(--surface); padding: 0.1em 0.35em; border-radius: 4px; }
+pre {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 1rem; overflow-x: auto; margin: 1rem 0;
+}
+pre code { background: none; padding: 0; }
+
+.notice {
+  background: var(--warn-bg); border: 1px solid var(--warn-border); border-inline-start-width: 6px;
+  border-radius: 6px; padding: 0.75rem 1rem; margin: 1.25rem 0;
+}
+.notice p { margin: 0.25rem 0; }
+
+.table-wrap { overflow-x: auto; margin: 1rem 0; }
+table { border-collapse: collapse; inline-size: 100%; min-inline-size: 38rem; }
+caption { text-align: start; font-weight: 600; padding-block-end: 0.5rem; }
+th, td { border: 1px solid var(--border); padding: 0.5rem 0.7rem; text-align: start; vertical-align: top; }
+thead th { background: var(--surface); }
+tbody th { background: var(--surface); font-weight: 600; }
+
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.1rem; }
+.card h3 { margin-block-start: 0; }
+
+footer { border-block-start: 1px solid var(--border); padding-block: 2rem; color: var(--muted); }
+footer a { color: inherit; }

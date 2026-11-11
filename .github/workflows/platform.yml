@@ -1,0 +1,91 @@
+# Native test jobs per operating system. Cross-compilation (ci.yml) proves the
+# code builds; these jobs prove it runs.
+#
+# - Linux (amd64, arm64) and Windows run on every pull request: cheap and fast.
+# - macOS is billed at a higher rate, so it runs on a schedule, on manual
+#   dispatch and as part of the release workflow, not on every PR.
+#
+# Hosted fallback: all jobs default to GitHub-hosted runners, so the project can
+# always validate itself even when a Baremetal fleet is broken. Once your own
+# fleet is stable you can dispatch this workflow with `use_self_hosted: true` to
+# run the Linux job on the `baremetal-linux` scale set (see docs/development.md).
+name: Platform tests
+
+on:
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "website/**"
+      - "**/*.md"
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      use_self_hosted:
+        description: "Run the Linux job on the baremetal-linux self-hosted scale set"
+        type: boolean
+        default: false
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ (inputs.use_self_hosted && matrix.arch == 'amd64') && 'baremetal-linux' || matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Tests (race detector)
+        run: go test -race -count=1 ./...
+
+  windows:
+    name: Windows amd64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Tests (Job Object and process tree code runs for real here)
+        run: go test -count=1 ./...
+      - name: install.ps1 smoke test
+        shell: pwsh
+        run: ./scripts/test-install.ps1
+
+  macos:
+    # Not on pull requests: see the header comment.
+    if: github.event_name != 'pull_request'
+    name: macOS arm64
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Tests (APFS clone and process group code runs for real here)
+        run: go test -race -count=1 ./...
+      - name: install.sh tests
+        run: ./scripts/test-install.sh

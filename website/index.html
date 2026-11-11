@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Baremetal: autoscaling GitHub Actions runners on your own computers</title>
+  <meta name="description" content="Baremetal turns existing Linux, macOS and Windows machines into an autoscaling fleet of ephemeral GitHub Actions runners, without Kubernetes. Open source, MIT licensed.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://baremetal.tools/">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="favicon.svg" alt="" width="28" height="28">Baremetal</a>
+      <nav aria-label="Primary">
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#quickstart">Quick start</a></li>
+          <li><a href="#architecture">Architecture</a></li>
+          <li><a href="#executors">Executors</a></li>
+          <li><a href="#security">Security</a></li>
+          <li><a href="#docs">Docs</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="hero">
+        <h1>Your computers, as a GitHub Actions runner fleet.</h1>
+        <p class="lead">Baremetal turns the Linux, macOS and Windows machines you already own into an autoscaling pool of
+          <strong>ephemeral</strong> self-hosted runners: several jobs at once per machine, scale to zero when idle, no Kubernetes.</p>
+        <div class="notice" role="note">
+          <p><strong>Pre-release (v0.x).</strong> The end-to-end tests run against a <em>fake</em> GitHub service; behaviour against real
+            GitHub is verified only by an opt-in procedure. Try it on a private test repository first.</p>
+        </div>
+      </div>
+
+      <section id="what" aria-labelledby="what-h">
+        <h2 id="what-h">What it does</h2>
+        <div class="grid">
+          <div class="card"><h3>Ephemeral runners</h3><p>Every runner registers just-in-time, runs exactly one job and is removed. Nothing is reused.</p></div>
+          <div class="card"><h3>Resource-aware</h3><p>Hard per-runner CPU, memory and disk reservations. It never oversubscribes a machine; extra jobs wait in GitHub's queue.</p></div>
+          <div class="card"><h3>Official parts</h3><p>Built on the official <code>actions/scaleset</code> SDK and the official <code>actions/runner</code>, checksum-verified.</p></div>
+          <div class="card"><h3>One binary</h3><p>Standalone on one machine, or a controller with remote agents over mutual TLS that dial out (no inbound ports).</p></div>
+        </div>
+      </section>
+
+      <section id="platforms" aria-labelledby="platforms-h">
+        <h2 id="platforms-h">Supported platforms</h2>
+        <div class="table-wrap">
+          <table>
+            <caption>Platforms and how much runtime validation each has</caption>
+            <thead><tr><th scope="col">Platform</th><th scope="col">Executors</th><th scope="col">Validation</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Linux amd64</th><td>native, user, container</td><td>CI native tests</td></tr>
+              <tr><th scope="row">Linux arm64</th><td>native, user, container</td><td>CI native tests (arm64 runner)</td></tr>
+              <tr><th scope="row">macOS arm64</th><td>native, user</td><td>Development machine, scheduled CI</td></tr>
+              <tr><th scope="row">macOS amd64</th><td>native, user</td><td>Compiled only</td></tr>
+              <tr><th scope="row">Windows amd64</th><td>native</td><td>CI native tests</td></tr>
+              <tr><th scope="row">Windows arm64</th><td>native</td><td>Compiled only</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>GitHub.com only. “Compiled only” means it cross-compiles; it has not been run there.</p>
+      </section>
+
+      <section id="install" aria-labelledby="install-h">
+        <h2 id="install-h">Install</h2>
+        <p>The installers verify the SHA-256 checksum of the download and refuse to continue on a mismatch. They install to a
+          directory you own and never start a service.</p>
+        <h3>Linux and macOS</h3>
+        <pre><code>curl -fsSL https://baremetal.tools/install.sh | sh</code></pre>
+        <h3>Windows (PowerShell)</h3>
+        <pre><code>irm https://baremetal.tools/install.ps1 | iex</code></pre>
+        <p>Read a script before piping it to a shell, and see exactly what changes on your system in the
+          <a href="https://github.com/euskadi31/baremetal/blob/main/docs/installation.md">installation guide</a>.
+          Prefer a manual install? Download an archive and <code>checksums.txt</code> from
+          <a href="https://github.com/euskadi31/baremetal/releases">GitHub Releases</a>.</p>
+        <p>Releases are <strong>not</strong> code-signed or notarized; the checksum published with each release is the integrity guarantee.</p>
+      </section>
+
+      <section id="quickstart" aria-labelledby="quickstart-h">
+        <h2 id="quickstart-h">Quick start</h2>
+        <pre><code># set up this machine for one repository (asks for a token, installs and starts a service)
+baremetal init --github https://github.com/YOU/YOUR-REPO
+
+# use the runs-on value it prints
+#   jobs:
+#     build:
+#       runs-on: baremetal-linux
+
+# watch it work
+baremetal status</code></pre>
+        <p>Add more machines to the fleet with a one-time token:
+          <code>baremetal nodes invite</code> on the controller, then <code>baremetal join --token …</code> on the new machine.
+          Walk-through with a Mac mini, a Linux box and a Windows box:
+          <a href="https://github.com/euskadi31/baremetal/blob/main/docs/quickstart.md">quick start guide</a>.</p>
+      </section>
+
+      <section id="architecture" aria-labelledby="architecture-h">
+        <h2 id="architecture-h">Architecture</h2>
+<pre><code>GitHub scale set ──messages──▶ controller ──schedule──▶ agent ──▶ ephemeral runner
+ (TotalAssignedJobs)          (SQLite state)            (per machine)   (one job)</code></pre>
+        <ol>
+          <li>The controller registers one scale set per pool and listens to GitHub's message session.</li>
+          <li><code>TotalAssignedJobs</code> is the demand signal. The scheduler places runners on nodes with enough free resources and reserves them atomically.</li>
+          <li>A just-in-time configuration is generated; the agent starts the official runner from a verified, private copy.</li>
+          <li>When the runner exits its process tree is killed, its directory deleted, its resources released and its registration reconciled.</li>
+        </ol>
+        <p>The same controller and agent code serves standalone and distributed modes; only the transport differs. Details in the
+          <a href="https://github.com/euskadi31/baremetal/blob/main/docs/architecture.md">architecture document</a>.</p>
+      </section>
+
+      <section id="executors" aria-labelledby="executors-h">
+        <h2 id="executors-h">Executors compared</h2>
+        <div class="table-wrap">
+          <table>
+            <caption>How each executor runs a job and what it isolates</caption>
+            <thead><tr><th scope="col">Executor</th><th scope="col">Platforms</th><th scope="col">Runs jobs as</th><th scope="col">Limits enforced</th><th scope="col">Security boundary</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">native</th><td>Linux, macOS, Windows</td><td>the agent's user</td><td>scheduling only</td><td><strong>None</strong></td></tr>
+              <tr><th scope="row">user</th><td>Linux, macOS</td><td>a dedicated unprivileged account</td><td>scheduling only</td><td>File permissions only</td></tr>
+              <tr><th scope="row">container</th><td>Linux</td><td>unprivileged user in a container</td><td>CPU, memory, processes</td><td>Shared-kernel container, not a VM</td></tr>
+              <tr><th scope="row">VM / microVM</th><td>-</td><td>-</td><td>-</td><td>Not implemented in V1</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>“Ephemeral runner” means ephemeral <em>registration</em>, not an ephemeral machine.
+          See <a href="https://github.com/euskadi31/baremetal/blob/main/docs/executors.md">executors</a> for macOS and Windows notes.</p>
+      </section>
+
+      <section id="security" aria-labelledby="security-h">
+        <h2 id="security-h">Security considerations</h2>
+        <div class="notice" role="note">
+          <p><strong>Do not run workflows from public repositories (pull requests from strangers) on native runners.</strong>
+            Anyone who can open a pull request may be able to run code on your machine, with access to your LAN and your files.</p>
+        </div>
+        <ul>
+          <li>Native and user executors are not sandboxes; use them for trusted workloads.</li>
+          <li>GitHub credentials stay on the controller; agents only receive a short-lived, single-use runner configuration.</li>
+          <li>The controller binds to loopback by default; agents need no inbound ports.</li>
+          <li>No remote shell: the controller can only start and stop runners.</li>
+        </ul>
+        <p>Read the <a href="https://github.com/euskadi31/baremetal/blob/main/SECURITY.md">security policy</a> for the threat model, platform risks and recommended GitHub settings.</p>
+      </section>
+
+      <section id="docs" aria-labelledby="docs-h">
+        <h2 id="docs-h">Documentation</h2>
+        <ul>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/quickstart.md">Quick start</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/installation.md">Installation</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/configuration.md">Configuration reference</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/executors.md">Executors</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/github-authentication.md">GitHub authentication</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/troubleshooting.md">Troubleshooting</a></li>
+          <li><a href="https://github.com/euskadi31/baremetal/blob/main/docs/testing.md">Testing and what is validated</a></li>
+        </ul>
+      </section>
+
+      <section id="license" aria-labelledby="license-h">
+        <h2 id="license-h">License</h2>
+        <p>Baremetal is open source under the <a href="https://github.com/euskadi31/baremetal/blob/main/LICENSE">MIT License</a>.
+          Third-party notices are listed in <a href="https://github.com/euskadi31/baremetal/blob/main/THIRD_PARTY_NOTICES">THIRD_PARTY_NOTICES</a>.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p><a href="https://github.com/euskadi31/baremetal">github.com/euskadi31/baremetal</a> · MIT licensed.
+        Baremetal is an independent project and is not affiliated with GitHub.</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,78 @@
+# GoReleaser v2 configuration. Run by .github/workflows/release.yml on v* tags.
+# Local dry run (no publishing, no SBOM because syft may not be installed):
+#   goreleaser release --snapshot --clean --skip=publish,sbom
+version: 2
+
+project_name: baremetal
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: baremetal
+    main: ./cmd/baremetal
+    binary: baremetal
+    env:
+      - CGO_ENABLED=0 # pure-Go (modernc SQLite): no C toolchain, easy cross-compilation
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .Commit }}
+      - -X main.date={{ .Date }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    ids: [baremetal]
+    # baremetal_<version>_<os>_<arch>.tar.gz / .zip: scripts/install.sh and
+    # scripts/install.ps1 depend on exactly this naming.
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+source:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_source"
+
+sboms:
+  - artifacts: archive # needs `syft` on PATH (the release workflow installs it)
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^chore:"
+      - "^test:"
+
+release:
+  github:
+    owner: euskadi31
+    name: baremetal
+  # Pre-1.0 releases are marked as such until the cross-platform and real
+  # GitHub validation described in docs/testing.md has been completed.
+  prerelease: auto
+  footer: |
+    ## Verifying your download
+
+    ```sh
+    sha256sum --check --ignore-missing checksums.txt
+    ```
+
+    Binaries are **not** code-signed or notarized. See SECURITY.md and docs/installation.md.
