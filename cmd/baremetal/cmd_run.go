@@ -13,6 +13,7 @@ import (
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/platform"
+	"github.com/euskadi31/baremetal/internal/service"
 	"github.com/spf13/cobra"
 )
 
@@ -93,10 +94,20 @@ func runForeground(cmd *cobra.Command, gf *globalFlags, mode string, logFile boo
 		return withCode(exitConfig, err)
 	}
 
+	rt := &app.Runtime{Log: log, Redactor: red}
+
+	// Started by the Windows Service Control Manager: report status to it and
+	// stop gracefully when the service is stopped.
+	if service.IsWindowsService() {
+		if err := service.RunWindowsService(service.DefaultName, func(ctx context.Context) error { return run(ctx, cfg, rt) }); err != nil {
+			return withCode(authCode(err), red.RedactErr(err))
+		}
+
+		return nil
+	}
+
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	rt := &app.Runtime{Log: log, Redactor: red}
 
 	if err := run(ctx, cfg, rt); err != nil && ctx.Err() == nil {
 		return withCode(authCode(err), red.RedactErr(err))
