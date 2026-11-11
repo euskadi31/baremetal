@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"runtime"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/service"
-	"github.com/spf13/cobra"
 )
 
 func init() { extraCommands = append(extraCommands, newDoctorCmd) }

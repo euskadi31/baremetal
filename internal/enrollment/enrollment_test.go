@@ -201,7 +201,7 @@ func TestTokenRoundTripAndRedaction(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	tok := f.token(t, time.Hour)
+	tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 	enc := tok.Encode()
 	if !strings.HasPrefix(enc, "bm1.") {
@@ -320,7 +320,7 @@ func TestEnrollSuccessAndSingleUse(t *testing.T) {
 
 	f := newFixture(t)
 	ctx := context.Background()
-	tok := f.token(t, time.Hour)
+	tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 	res, err := f.auth.Enroll(ctx, tok.Secret, f.ca.Fingerprint(), "Mac mini", csr(t, "Mac mini"))
 	if err != nil {
@@ -356,7 +356,7 @@ func TestEnrollRejections(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("expired", func(t *testing.T) {
-		tok := f.token(t, time.Minute)
+		tok := f.token(t, time.Minute) //nolint:contextcheck // test helper builds its own context
 		f.clk.Advance(time.Hour)
 
 		if _, err := f.auth.Enroll(ctx, tok.Secret, f.ca.Fingerprint(), "a", csr(t, "a")); !errors.Is(err, ErrExpired) {
@@ -365,7 +365,7 @@ func TestEnrollRejections(t *testing.T) {
 	})
 
 	t.Run("revoked", func(t *testing.T) {
-		tok := f.token(t, time.Hour)
+		tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 		if err := Revoke(ctx, f.store, tok.Encode()); err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +386,7 @@ func TestEnrollRejections(t *testing.T) {
 	})
 
 	t.Run("wrong controller does not burn the token", func(t *testing.T) {
-		tok := f.token(t, time.Hour)
+		tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 		if _, err := other.auth.Enroll(ctx, tok.Secret, f.ca.Fingerprint(), "a", csr(t, "a")); !errors.Is(err, ErrWrongController) {
 			t.Fatalf("token presented to another controller: %v", err)
@@ -403,7 +403,7 @@ func TestEnrollRejections(t *testing.T) {
 	})
 
 	t.Run("bad csr does not burn the token", func(t *testing.T) {
-		tok := f.token(t, time.Hour)
+		tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 		rsaCSR := rsaCSR(t)
 		for _, bad := range [][]byte{nil, []byte("junk"), rsaCSR, make([]byte, 9000)} {
@@ -418,7 +418,7 @@ func TestEnrollRejections(t *testing.T) {
 	})
 
 	t.Run("bad names and secrets", func(t *testing.T) {
-		tok := f.token(t, time.Hour)
+		tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 		for _, name := range []string{"", "   ", "---", "///"} {
 			if _, err := f.auth.Enroll(ctx, tok.Secret, f.ca.Fingerprint(), name, csr(t, "x")); !errors.Is(err, ErrInvalidRequest) {
@@ -443,7 +443,7 @@ func TestEnrollNodeIDsAndReenrollment(t *testing.T) {
 	enroll := func(name string) Result {
 		t.Helper()
 
-		res, err := f.auth.Enroll(ctx, f.token(t, time.Hour).Secret, f.ca.Fingerprint(), name, csr(t, name))
+		res, err := f.auth.Enroll(ctx, f.token(t, time.Hour).Secret, f.ca.Fingerprint(), name, csr(t, name)) //nolint:contextcheck // test helper builds its own context
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -478,7 +478,7 @@ func TestEnrollConcurrentSingleUse(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	tok := f.token(t, time.Hour)
+	tok := f.token(t, time.Hour) //nolint:contextcheck // test helper builds its own context
 
 	var wins atomic.Int32
 

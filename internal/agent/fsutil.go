@@ -66,7 +66,7 @@ func removeInstanceDir(root, dir string) error {
 // makeWritable grants the owner rwx on every directory (and rw on files) under
 // dir, without following symlinks.
 func makeWritable(dir string) {
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { //nolint:gosec // G122: best-effort chmod inside a Baremetal-owned instance dir; symlinks are skipped
 		if err != nil && !errors.Is(err, fs.ErrPermission) {
 			return nil
 		}
@@ -80,7 +80,7 @@ func makeWritable(dir string) {
 			mode = 0o700
 		}
 
-		_ = os.Chmod(p, mode)
+		_ = os.Chmod(p, mode) //nolint:gosec // G122: best-effort chmod inside a Baremetal-owned instance dir; symlinks are skipped above
 
 		return nil
 	})

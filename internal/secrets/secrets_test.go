@@ -88,3 +88,15 @@ func TestLoadRejectsWorldReadable(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestSaveErrors(t *testing.T) {
+	t.Parallel()
+
+	// Parent is a file, not a directory.
+	blocker := filepath.Join(t.TempDir(), "file")
+	_ = os.WriteFile(blocker, nil, 0o600)
+
+	if err := Save(filepath.Join(blocker, "sub", "tok"), "x"); err == nil {
+		t.Fatal("want error")
+	}
+}

@@ -192,23 +192,36 @@ func RunStandalone(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 		return err
 	}
 
-	store, err := storage.Open(ctx, DBPath(cfg))
-	if err != nil {
+	// Fail closed before registering anything if a public repository would run
+	// untrusted code on a non-isolated executor.
+	if err := PublicRepoGuard(ctx, cfg, PATVisibility(cfg), log); err != nil {
 		return err
 	}
-	defer store.Close()
 
 	cc, err := controllerConfig(cfg, bi)
 	if err != nil {
 		return err
 	}
 
-	ctrl, err := controller.New(cc, store, controller.FromClient(gh), nil, log.With("component", "controller"))
+	acfg, err := AgentConfig(cfg, bi, log.With("component", "agent"))
 	if err != nil {
 		return err
 	}
 
-	acfg, err := AgentConfig(cfg, bi, log.With("component", "agent"))
+	return runStandalone(ctx, cfg, cc, acfg, controller.FromClient(gh), log)
+}
+
+// runStandalone is the dependency-injected core of standalone mode: it opens
+// the store, starts the controller and a local agent, and shuts down cleanly.
+// Tests drive it with a fake GitHub and a fake runner.
+func runStandalone(ctx context.Context, cfg *config.Config, cc controller.Config, acfg agent.Config, gh controller.GitHub, log *slog.Logger) error {
+	store, err := storage.Open(ctx, DBPath(cfg))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	ctrl, err := controller.New(cc, store, gh, nil, log.With("component", "controller"))
 	if err != nil {
 		return err
 	}
@@ -233,7 +246,15 @@ func RunStandalone(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 		return err
 	}
 
-	log.Info("baremetal standalone started", "version", bi.Version, "github", cfg.GitHub.URL, "pools", len(cfg.Pools), "os", runtime.GOOS, "arch", runtime.GOARCH)
+	log.Info("baremetal standalone started", "version", cc.Version, "github", cc.Target.URL, "pools", len(cc.Pools), "os", runtime.GOOS, "arch", runtime.GOARCH)
+
+	if cfg.Observability.MetricsListen != "" {
+		go func() {
+			if err := ServeMetrics(ctx, cfg.Observability.MetricsListen, ctrl.Status, log, nil); err != nil {
+				log.Error("metrics endpoint stopped", "error", err)
+			}
+		}()
+	}
 
 	runErr := ctrl.Run(ctx)
 

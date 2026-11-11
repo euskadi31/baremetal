@@ -8,12 +8,13 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/github"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/runner"
-	"github.com/spf13/cobra"
 )
 
 func init() { extraCommands = append(extraCommands, newInitCmd) }

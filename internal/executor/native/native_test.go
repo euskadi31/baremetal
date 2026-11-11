@@ -204,7 +204,8 @@ func TestKillTerminatesChildren(t *testing.T) {
 
 	var childPID int
 
-	deadline := time.Now().Add(10 * time.Second)
+	// Generous: the first exec of a freshly built binary can be slow under load.
+	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(pidfile); err == nil {
 			childPID, _ = strconv.Atoi(string(b))
@@ -253,16 +254,17 @@ func TestRunnerExitKillsStragglers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for range 200 {
-		if _, err := os.Stat(pidfile); err == nil {
-			break
-		}
+	var childPID int
 
-		time.Sleep(20 * time.Millisecond)
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline) && childPID == 0; time.Sleep(20 * time.Millisecond) {
+		if b, err := os.ReadFile(pidfile); err == nil {
+			childPID, _ = strconv.Atoi(string(b))
+		}
 	}
 
-	b, _ := os.ReadFile(pidfile)
-	childPID, _ := strconv.Atoi(string(b))
+	if childPID == 0 {
+		t.Fatal("child pid never appeared")
+	}
 
 	if err := p.Stop(context.Background(), 0); err != nil {
 		t.Fatal(err)
@@ -270,7 +272,7 @@ func TestRunnerExitKillsStragglers(t *testing.T) {
 
 	waitDone(t, p)
 
-	for range 200 {
+	for range 600 {
 		if !processAlive(childPID) {
 			return
 		}

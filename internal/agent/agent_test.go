@@ -327,6 +327,9 @@ func TestStartFailures(t *testing.T) {
 				t.Fatalf("error %q does not contain %q", e.Error, tt.want)
 			}
 
+			// Cleanup follows StartFailed; wait for it before inspecting the disk.
+			h.col.wait(t, "bad", fleet.EvCleaned)
+
 			if _, err := os.Stat(filepath.Join(h.root, "bad")); !os.IsNotExist(err) {
 				t.Fatal("failed provisioning must not leave an instance dir")
 			}
@@ -543,7 +546,7 @@ func TestWithinGuard(t *testing.T) {
 		root:                               false,
 		filepath.Dir(root):                 false,
 		filepath.Join(root, "..", "other"): false,
-		filepath.Join(root + "x"):          false,
+		root + "x":                         false,
 		string(filepath.Separator):         false,
 	} {
 		if got := within(root, p); got != want {

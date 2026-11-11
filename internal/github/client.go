@@ -11,6 +11,7 @@ import (
 	"log/slog"
 
 	"github.com/actions/scaleset"
+
 	"github.com/euskadi31/baremetal/internal/executor"
 )
 

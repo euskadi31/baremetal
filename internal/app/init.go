@@ -148,7 +148,7 @@ func ChooseExecutor(goos, requested string, avail map[string]error) (name, note 
 	}
 
 	if e, built := avail[config.ExecNative]; !built || e != nil {
-		return "", "", fmt.Errorf("no usable executor on this machine (native: %v)", e)
+		return "", "", fmt.Errorf("no usable executor on this machine (native: %w)", e)
 	}
 
 	if goos == "linux" {
@@ -590,8 +590,8 @@ func writeConfig(path string, cfg *config.Config, backup bool) error {
 	}
 
 	if backup {
-		if old, err := os.ReadFile(path); err == nil { //nolint:gosec // operator-chosen config path
-			if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+		if old, err := os.ReadFile(path); err == nil { //nolint:gosec // G304/G703: operator-chosen config path, read to make a backup
+			if err := os.WriteFile(path+".bak", old, 0o600); err != nil { //nolint:gosec // G703: operator-chosen config path; writing its own backup
 				return fmt.Errorf("back up existing configuration: %w", err)
 			}
 		}

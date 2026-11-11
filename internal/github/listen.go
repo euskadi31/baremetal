@@ -10,6 +10,7 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
+
 	"github.com/euskadi31/baremetal/internal/backoff"
 )
 

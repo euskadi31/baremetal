@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/euskadi31/baremetal/internal/storage"
 	"github.com/spf13/cobra"
+
+	"github.com/euskadi31/baremetal/internal/storage"
 )
 
 func execRoot(t *testing.T, args ...string) (string, error) {
@@ -85,7 +86,7 @@ func TestDefaultInitDataDir(t *testing.T) {
 		want                         string
 	}{
 		{"linux root service", "linux", true, false, false, nil, "/var/lib/baremetal"},
-		{"windows service", "windows", true, false, false, map[string]string{"ProgramData": `C:\ProgramData`}, filepath.Join(`C:\ProgramData`, "Baremetal")},
+		{"windows service", "windows", true, false, false, map[string]string{"ProgramData": `C:\ProgramData`}, `C:\ProgramData` + string(filepath.Separator) + "Baremetal"},
 		{"explicit env wins", "linux", true, false, false, map[string]string{"BAREMETAL_DATA_DIR": "/srv/bm"}, "/srv/bm"},
 	}
 

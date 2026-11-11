@@ -54,7 +54,8 @@ func (t Token) GoString() string { return t.String() }
 
 // Encode renders the token for the user.
 func (t Token) Encode() string {
-	b, _ := json.Marshal(t) // fixed struct: cannot fail
+	// The secret is the point of this token: it is shown to the operator exactly once.
+	b, _ := json.Marshal(t) //nolint:gosec // G117: intentional, fixed struct that cannot fail
 
 	return tokenPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
@@ -81,12 +82,12 @@ func ParseToken(s string) (Token, error) {
 
 	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(s, tokenPrefix))
 	if err != nil {
-		return Token{}, fmt.Errorf("%w: %v", ErrTokenFormat, err)
+		return Token{}, fmt.Errorf("%w: %w", ErrTokenFormat, err)
 	}
 
 	var t Token
 	if err := json.Unmarshal(raw, &t); err != nil {
-		return Token{}, fmt.Errorf("%w: %v", ErrTokenFormat, err)
+		return Token{}, fmt.Errorf("%w: %w", ErrTokenFormat, err)
 	}
 
 	if t.Version != 1 {

@@ -11,9 +11,10 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/service"
-	"github.com/spf13/cobra"
 )
 
 func init() { extraCommands = append(extraCommands, newServiceCmd) }
@@ -50,7 +51,7 @@ func resolveUserMode(goos string, elevated bool, f scopeFlags) (bool, error) {
 	switch goos {
 	case "windows":
 		if f.user {
-			return false, errors.New("Windows services are machine-wide; --user is not supported")
+			return false, errors.New("windows services are machine-wide; --user is not supported")
 		}
 
 		return false, nil
@@ -288,7 +289,7 @@ func newServiceStatusCmd(gf *globalFlags) *cobra.Command {
 }
 
 // installServiceFor installs (and optionally starts) the service for init.
-func installServiceFor(ctx context.Context, gf *globalFlags, f scopeFlags, cfg *config.Config, cfgPath string, start bool, out io.Writer) error {
+func installServiceFor(ctx context.Context, _ *globalFlags, f scopeFlags, cfg *config.Config, cfgPath string, start bool, out io.Writer) error {
 	um, err := resolveUserMode(runtime.GOOS, isElevated(), f)
 	if err != nil {
 		return err

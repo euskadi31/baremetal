@@ -34,7 +34,6 @@ type fakeGH struct {
 	removed   []int64
 	listeners map[string]*fakeListener
 	nextRun   int64
-	ready     chan struct{}
 }
 
 func newFakeGH() *fakeGH {

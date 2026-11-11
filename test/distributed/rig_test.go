@@ -74,7 +74,6 @@ type agentProc struct {
 	proxy  *Proxy
 	cancel context.CancelFunc
 	done   chan error
-	ag     *agent.Agent
 }
 
 func newRig(t *testing.T, pools ...config.Pool) *rig {
@@ -158,7 +157,7 @@ func (r *rig) stopController() {
 	r.ctrl.cancel()
 
 	select {
-	case <-r.ctrl.done:
+	case <-r.ctrl.done: //nolint:errcheck // test teardown
 	case <-time.After(30 * time.Second):
 		r.t.Error("controller did not stop")
 	}
@@ -216,7 +215,7 @@ func (r *rig) enroll(name string, cpus int) *agentProc {
 	return a
 }
 
-func (r *rig) agentConfig(a *agentProc, cpus int, emitNeeded bool) agent.Config {
+func (r *rig) agentConfig(a *agentProc, cpus int, _ bool) agent.Config {
 	host := append(os.Environ(), "FAKE_RUNNER_MODE=gate")
 
 	return agent.Config{
@@ -256,7 +255,7 @@ func (a *agentProc) stop() {
 	a.cancel()
 
 	select {
-	case <-a.done:
+	case <-a.done: //nolint:errcheck // test teardown
 	case <-time.After(60 * time.Second):
 	}
 

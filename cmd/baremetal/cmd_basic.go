@@ -6,8 +6,9 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/spf13/cobra"
+
+	"github.com/euskadi31/baremetal/internal/config"
 )
 
 func sdkVersion() string {
@@ -23,7 +24,7 @@ func sdkVersion() string {
 }
 
 func newVersionCmd(gf *globalFlags) *cobra.Command {
-	return &cobra.Command{
+	c := &cobra.Command{
 		Use:   "version",
 		Short: "Print version information",
 		Args:  cobra.NoArgs,
@@ -43,6 +44,10 @@ func newVersionCmd(gf *globalFlags) *cobra.Command {
 			return nil
 		},
 	}
+
+	c.Flags().BoolVar(&gf.json, "json", false, "output JSON")
+
+	return c
 }
 
 func newConfigCmd(gf *globalFlags) *cobra.Command {

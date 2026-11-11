@@ -90,8 +90,8 @@ func TestPurgeRemovesOnlyOwnedEntries(t *testing.T) {
 	mk("my-own-notes.txt", "keep me") // not ours
 
 	// A read-only tree, like a Go module cache left by a job.
-	_ = os.Chmod(filepath.Join(dir, "work/r1/_work/ro/file"), 0o400)
-	_ = os.Chmod(filepath.Join(dir, "work/r1/_work/ro"), 0o500)
+	_ = os.Chmod(filepath.Join(dir, "work", "r1", "_work", "ro", "file"), 0o400)
+	_ = os.Chmod(filepath.Join(dir, "work", "r1", "_work", "ro"), 0o500)
 
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 	paths := PurgePaths(dir, exists)

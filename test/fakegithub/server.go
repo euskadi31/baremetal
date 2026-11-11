@@ -67,10 +67,9 @@ type queued struct {
 }
 
 type job struct {
-	reqID    int64
-	state    string // available, acquired, running, done
-	runner   string
-	runnerID int
+	reqID  int64
+	state  string // available, acquired, running, done
+	runner string
 }
 
 type runner struct {
@@ -284,7 +283,7 @@ func (s *Server) scaleSetAPI(w http.ResponseWriter, r *http.Request) {
 		s.jitCalls++
 		rn := &runner{ID: s.id(), Name: in.Name, SetID: ss.ID}
 		s.runners[rn.ID], s.byRunner[rn.Name] = rn, rn.ID
-		cfg := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(`{"fake-jit":"%s"}`, in.Name)))
+		cfg := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(`{"fake-jit":%q}`, in.Name)))
 		writeJSON(w, http.StatusOK, map[string]any{"runner": map[string]any{"id": rn.ID, "name": rn.Name, "runnerScaleSetId": ss.ID}, "encodedJITConfig": cfg})
 	default:
 		http.NotFound(w, r)

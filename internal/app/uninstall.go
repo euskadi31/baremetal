@@ -120,12 +120,12 @@ func removeAllWritable(p string) error {
 		return nil
 	}
 
-	_ = filepath.WalkDir(p, func(q string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(p, func(q string, d os.DirEntry, _ error) error { //nolint:gosec // G122: best-effort chmod of Baremetal-owned paths before deletion; symlinks are skipped
 		if d != nil && d.Type()&os.ModeSymlink == 0 {
 			if d.IsDir() {
-				_ = os.Chmod(q, 0o700)
+				_ = os.Chmod(q, 0o700) //nolint:gosec // G122: best-effort chmod of Baremetal-owned paths before deletion
 			} else {
-				_ = os.Chmod(q, 0o600)
+				_ = os.Chmod(q, 0o600) //nolint:gosec // G122: best-effort chmod of Baremetal-owned paths before deletion
 			}
 		}
 

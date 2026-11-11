@@ -11,16 +11,16 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/github"
 	"github.com/euskadi31/baremetal/internal/resources"
 	"github.com/euskadi31/baremetal/internal/runner"
 	"github.com/euskadi31/baremetal/test/fakegithub"
-	"gopkg.in/yaml.v3"
 )
 
 type fakePrompt struct {
-	asks     []string
 	answers  map[string]string // substring of question → answer
 	confirms map[string]bool
 	secret   string
@@ -63,7 +63,7 @@ func (f *fakePrompt) Secret(q string) (string, error) {
 
 type fakeDist struct{ calls int }
 
-func (f *fakeDist) Ensure(_ context.Context, goos, goarch, tag string) (*runner.Distribution, error) {
+func (f *fakeDist) Ensure(_ context.Context, goos, goarch, _ string) (*runner.Distribution, error) {
 	f.calls++
 
 	return &runner.Distribution{Tag: "v9.9.9", OS: goos, Arch: goarch}, nil

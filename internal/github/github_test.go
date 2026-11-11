@@ -11,8 +11,9 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/euskadi31/baremetal/internal/backoff"
 	"github.com/google/uuid"
+
+	"github.com/euskadi31/baremetal/internal/backoff"
 )
 
 type fakeAPI struct {
@@ -467,7 +468,7 @@ func TestListenerHandlerErrorRedelivers(t *testing.T) {
 	}
 
 	cancel()
-	<-done
+	<-done //nolint:errcheck // shutdown result is not under test here
 
 	s1.mu.Lock()
 	if len(s1.deleted) != 0 {
@@ -545,7 +546,7 @@ func TestListenerReconnectsAfterOpenAndPollFailures(t *testing.T) {
 	}
 
 	cancel()
-	<-done
+	<-done //nolint:errcheck // shutdown result is not under test here
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -590,7 +591,7 @@ func TestListenerSetMaxRunnersPropagates(t *testing.T) {
 	l.SetMaxRunners(1) // live update while polling
 
 	cancel()
-	<-done
+	<-done //nolint:errcheck // shutdown result is not under test here
 
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
@@ -652,7 +653,7 @@ func TestClassify(t *testing.T) {
 	}
 
 	plain := errors.New("plain")
-	if classify(plain) != plain {
+	if !errors.Is(classify(plain), plain) || classify(plain).Error() != plain.Error() {
 		t.Fatal("unrelated errors pass through")
 	}
 }

@@ -221,7 +221,7 @@ func RunControllerCore(ctx context.Context, cfg *config.Config, deps ControllerD
 	cancel()
 
 	for range remaining {
-		<-errCh
+		<-errCh //nolint:errcheck // the serve error was already reported; this only waits for shutdown
 	}
 
 	if ag != nil {

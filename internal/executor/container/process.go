@@ -67,7 +67,7 @@ func (p *process) wait() {
 		p.mu.Unlock()
 	}
 
-	if out, err := p.cmdr.Output(ctx, nil, "rm", "-f", "-v", p.name); ignoreNotFound(err, out) != nil {
+	if out, err := p.cmdr.Output(ctx, nil, "rm", "-f", "-v", p.name); ignoreNotFound(err, out) != nil { //nolint:gocritic // ignoreNotFound deliberately inspects the command output too
 		// Cleanup retries removal; do not block the lifecycle on it.
 		p.log.Warn("remove container", "container", p.name, "error", err)
 	}
@@ -177,7 +177,7 @@ func (p *process) Stop(ctx context.Context, grace time.Duration) error {
 		return ctx.Err()
 	}
 
-	if err := p.Kill(); err != nil {
+	if err := p.Kill(); err != nil { //nolint:contextcheck // Kill is deliberately context-free so it works after ctx is cancelled
 		return err
 	}
 

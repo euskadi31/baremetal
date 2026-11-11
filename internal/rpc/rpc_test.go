@@ -11,16 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+
 	"github.com/euskadi31/baremetal/internal/backoff"
 	"github.com/euskadi31/baremetal/internal/enrollment"
 	"github.com/euskadi31/baremetal/internal/fleet"
 	"github.com/euskadi31/baremetal/internal/resources"
 	"github.com/euskadi31/baremetal/internal/storage"
 	pb "github.com/euskadi31/baremetal/proto/baremetal/v1"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/status"
 )
 
 type registry struct {
@@ -223,8 +224,10 @@ func TestCommandsEventsAndReportsRoundTrip(t *testing.T) {
 	pki := e.enroll("node-a")
 	node := &stubNode{info: nodeInfo(pki.NodeID), report: fleet.Report{Runners: []fleet.RunnerStatus{{RunnerID: "r0", Phase: fleet.EvReady}}}}
 	client, _ := e.client(pki, node)
-	node.mu.Lock()
-	node.mu.Unlock()
+	func() { // deliberate barrier: wait for in-flight handlers to release the lock
+		node.mu.Lock()
+		defer node.mu.Unlock()
+	}()
 
 	link := e.reg.next(t)
 

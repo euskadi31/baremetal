@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/platform"
 	"github.com/euskadi31/baremetal/internal/service"
-	"github.com/spf13/cobra"
-	"path/filepath"
 )
 
 func init() { extraCommands = append(extraCommands, newUninstallCmd) }

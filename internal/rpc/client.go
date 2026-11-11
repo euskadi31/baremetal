@@ -10,13 +10,14 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
+
 	"github.com/euskadi31/baremetal/internal/backoff"
 	"github.com/euskadi31/baremetal/internal/enrollment"
 	"github.com/euskadi31/baremetal/internal/fleet"
 	pb "github.com/euskadi31/baremetal/proto/baremetal/v1"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/keepalive"
 )
 
 // ClientConfig configures an agent-side Client.

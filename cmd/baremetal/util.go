@@ -11,11 +11,12 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/storage"
-	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 // loadConfig loads and (optionally) validates the configuration file.

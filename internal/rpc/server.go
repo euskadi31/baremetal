@@ -10,16 +10,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/euskadi31/baremetal/internal/enrollment"
-	"github.com/euskadi31/baremetal/internal/fleet"
-	"github.com/euskadi31/baremetal/internal/storage"
-	pb "github.com/euskadi31/baremetal/proto/baremetal/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
+
+	"github.com/euskadi31/baremetal/internal/enrollment"
+	"github.com/euskadi31/baremetal/internal/fleet"
+	"github.com/euskadi31/baremetal/internal/storage"
+	pb "github.com/euskadi31/baremetal/proto/baremetal/v1"
 )
 
 // NodeRegistry is the controller surface the server feeds connected nodes to.
@@ -119,7 +120,7 @@ func (s *Server) Serve(ctx context.Context, lis net.Listener) error {
 			srv.Stop() // long-lived agent streams never drain on their own
 		}
 
-		<-errCh
+		<-errCh //nolint:errcheck // the serve error was already reported; this only waits for shutdown
 
 		return nil
 	}

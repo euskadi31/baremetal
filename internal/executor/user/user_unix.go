@@ -129,7 +129,8 @@ func (e *Executor) wrap(cmd *exec.Cmd) error {
 		env = append(env, kv)
 	}
 
-	cmd.Env = append(env, "USER="+id.Name, "LOGNAME="+id.Name)
+	env = append(env, "USER="+id.Name, "LOGNAME="+id.Name)
+	cmd.Env = env
 
 	return nil
 }

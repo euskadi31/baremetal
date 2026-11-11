@@ -75,7 +75,7 @@ func (a *Authority) Enroll(ctx context.Context, secret, controllerFP, nodeName s
 
 	// Validate the CSR before burning the token so a client bug does not waste it.
 	if _, _, err := a.CA.SignClient(csrDER, base); err != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+		return Result{}, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
 
 	if err := a.Store.ConsumeToken(ctx, storage.HashToken(secret), now()); err != nil {

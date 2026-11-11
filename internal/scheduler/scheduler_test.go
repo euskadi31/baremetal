@@ -308,13 +308,13 @@ func TestPlanInvariantsRandomized(t *testing.T) {
 		p.Runner.CPU = resources.MilliCPU(rng.Intn(4000) + 500)
 		p.Runner.Memory = resources.Bytes(rng.Intn(8)+1) * resources.GiB
 
-		strat := LeastLoaded
+		strategy := LeastLoaded
 		if iter%2 == 0 {
-			strat = BestFit
+			strategy = BestFit
 		}
 
-		plan := Plan(nodes, p, rng.Intn(30), strat)
-		if again := Plan(nodes, p, len(plan), strat); !slices.Equal(plan, again) && len(plan) > 0 {
+		plan := Plan(nodes, p, rng.Intn(30), strategy)
+		if again := Plan(nodes, p, len(plan), strategy); !slices.Equal(plan, again) && len(plan) > 0 {
 			t.Fatalf("non-deterministic plan: %v vs %v", plan, again)
 		}
 

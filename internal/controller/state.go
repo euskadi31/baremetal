@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/runner"
@@ -186,7 +185,3 @@ func countsAsCapacity(s runner.State) bool {
 func reservationID(runnerID string) string { return "res-" + runnerID }
 
 func (c *Controller) resKey(poolID, nodeID string) string { return poolID + "\x00" + nodeID }
-
-func describeState(inst *runner.Instance) string {
-	return fmt.Sprintf("%s/%s", inst.ID, inst.State)
-}

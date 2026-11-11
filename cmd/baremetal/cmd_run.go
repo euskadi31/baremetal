@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/platform"
 	"github.com/euskadi31/baremetal/internal/service"
-	"github.com/spf13/cobra"
 )
 
 // modeRunners maps operating modes to their entrypoints. Modes are added by
@@ -80,7 +81,7 @@ func runForeground(cmd *cobra.Command, gf *globalFlags, mode string, logFile boo
 
 	red := observability.NewRedactor()
 
-	var w io.Writer = cmd.ErrOrStderr()
+	w := io.Writer(cmd.ErrOrStderr())
 
 	if logFile {
 		rf := &observability.RotatingFile{Path: app.LogPath(cfg), MaxBytes: 10 << 20, Keep: 3}

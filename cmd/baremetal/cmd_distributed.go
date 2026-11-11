@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/enrollment"
 	"github.com/euskadi31/baremetal/internal/rpc"
 	"github.com/euskadi31/baremetal/internal/storage"
-	"github.com/spf13/cobra"
 )
 
 // controllerLocalAgent is set by `baremetal controller --local-agent`.

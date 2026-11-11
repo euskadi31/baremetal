@@ -27,7 +27,7 @@ func CloneTree(src, dst string) error {
 }
 
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error { //nolint:gosec // G122: src is our own verified cache, not attacker-writable; symlinks are copied as links
 		if err != nil {
 			return err
 		}
@@ -53,7 +53,7 @@ func copyTree(src, dst string) error {
 				return err
 			}
 
-			return os.Symlink(link, target)
+			return os.Symlink(link, target) //nolint:gosec // G122: src is our own verified cache, copied as-is
 		case info.Mode().IsRegular():
 			in, err := os.Open(p) //nolint:gosec // p is inside the verified cache
 			if err != nil {

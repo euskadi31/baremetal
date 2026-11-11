@@ -12,12 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/controller"
 	"github.com/euskadi31/baremetal/internal/runner"
 	"github.com/euskadi31/baremetal/internal/storage"
-	"github.com/spf13/cobra"
 )
 
 // controllerAlive reports whether the published status is fresh.
@@ -543,4 +544,3 @@ func tailLog(ctx context.Context, w io.Writer, path string, n int, follow bool) 
 		}
 	}
 }
-

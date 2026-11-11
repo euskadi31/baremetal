@@ -51,7 +51,7 @@ func TestParseValidAndDefaults(t *testing.T) {
 		"token env":              c.GitHub.Auth.TokenEnv == "BAREMETAL_GITHUB_TOKEN",
 		"token file under data":  strings.HasPrefix(c.GitHub.Auth.TokenFile, "/tmp/bm"),
 		"loopback listen":        strings.HasPrefix(c.Controller.Listen, "127.0.0.1:"),
-		"work dir":               c.Node.WorkDir == filepath.Join("/tmp/bm", "work"),
+		"work dir":               c.Node.WorkDir == filepath.Join(filepath.FromSlash("/tmp/bm"), "work"),
 		"labels default to name": len(c.Pools[0].Labels) == 1 && c.Pools[0].Labels[0] == "baremetal-linux",
 		"runner version latest":  c.Runner.Version == "latest",
 		"stop grace":             c.Runner.StopGrace.Std() == 30*time.Second,
@@ -344,7 +344,7 @@ func TestDefaultPaths(t *testing.T) {
 	t.Setenv("BAREMETAL_DATA_DIR", "/x/y")
 	t.Setenv("BAREMETAL_CONFIG", "")
 
-	if DefaultDataDir() != "/x/y" || DefaultConfigPath() != filepath.Join("/x/y", "config.yaml") {
+	if DefaultDataDir() != "/x/y" || DefaultConfigPath() != filepath.Join(filepath.FromSlash("/x/y"), "config.yaml") {
 		t.Fatal("env data dir not honored")
 	}
 
@@ -360,7 +360,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte("version: 1\npools: [{name: a}]"))
 	f.Add([]byte("\x00\xff"))
 
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(_ *testing.T, data []byte) {
 		c, err := Parse(data)
 		if err != nil {
 			return

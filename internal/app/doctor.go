@@ -511,7 +511,7 @@ func checkPKI(ctx context.Context, env DoctorEnv) []CheckResult {
 
 	for _, e := range entries {
 		n := e.Name()
-		if e.IsDir() || !(strings.HasSuffix(n, ".crt") || strings.HasSuffix(n, ".pem")) {
+		if e.IsDir() || (!strings.HasSuffix(n, ".crt") && !strings.HasSuffix(n, ".pem")) {
 			continue
 		}
 

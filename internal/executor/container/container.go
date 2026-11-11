@@ -275,7 +275,7 @@ func (e *Executor) Start(ctx context.Context, spec executor.Spec) (executor.Proc
 	}
 
 	p := &process{cmdr: cmdr, client: cl, name: name, log: e.log, done: make(chan struct{})}
-	go p.wait()
+	go p.wait() //nolint:gosec,contextcheck // G118: the container outlives the Start request context; lifetime is managed through Stop/Kill
 
 	return p, nil
 }

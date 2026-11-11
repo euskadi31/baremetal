@@ -165,8 +165,16 @@ type Distribution struct {
 type Cache struct {
 	Dir    string
 	Source Source
+	// LatestTTL is how long a resolution of "latest" is reused before asking
+	// GitHub again; unauthenticated API calls are rate limited to 60/hour.
+	// Zero means one hour.
+	LatestTTL time.Duration
+	// Now returns the current time; defaults to time.Now.
+	Now func() time.Time
 
-	mu sync.Mutex // serializes downloads in-process
+	mu       sync.Mutex // serializes downloads in-process
+	latest   *Release
+	latestAt time.Time
 }
 
 // NewCache returns a Cache rooted at dir using the official source.
@@ -178,8 +186,7 @@ func NewCache(dir string) *Cache { return &Cache{Dir: dir, Source: OfficialSourc
 // temporary directory that is atomically renamed into place.
 func (c *Cache) Ensure(ctx context.Context, goos, goarch, tag string) (*Distribution, error) {
 	if tag == "" || tag == "latest" {
-		// Resolution needs the network; resolved tags are cached by directory name.
-		rel, err := c.Source.Resolve(ctx, "latest")
+		rel, err := c.resolveLatest(ctx)
 		if err != nil {
 			if d := c.newestCached(goos, goarch); d != nil {
 				return d, nil // offline fallback to the newest verified copy
@@ -188,7 +195,9 @@ func (c *Cache) Ensure(ctx context.Context, goos, goarch, tag string) (*Distribu
 			return nil, err
 		}
 
-		tag = rel.Tag
+		if d := c.lookup(goos, goarch, rel.Tag); d != nil {
+			return d, nil
+		}
 
 		return c.ensureRelease(ctx, goos, goarch, rel)
 	}
@@ -203,6 +212,43 @@ func (c *Cache) Ensure(ctx context.Context, goos, goarch, tag string) (*Distribu
 	}
 
 	return c.ensureRelease(ctx, goos, goarch, rel)
+}
+
+func (c *Cache) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+
+	return time.Now()
+}
+
+// resolveLatest returns the latest release, reusing a recent resolution so a
+// burst of runner starts costs one API call.
+func (c *Cache) resolveLatest(ctx context.Context) (*Release, error) {
+	ttl := c.LatestTTL
+	if ttl == 0 {
+		ttl = time.Hour
+	}
+
+	c.mu.Lock()
+	if c.latest != nil && c.now().Sub(c.latestAt) < ttl {
+		rel := c.latest
+		c.mu.Unlock()
+
+		return rel, nil
+	}
+	c.mu.Unlock()
+
+	rel, err := c.Source.Resolve(ctx, "latest")
+	if err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	c.latest, c.latestAt = rel, c.now()
+	c.mu.Unlock()
+
+	return rel, nil
 }
 
 func (c *Cache) platformDir(goos, goarch, tag string) string {

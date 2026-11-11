@@ -152,3 +152,30 @@ func TestRotatingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRedactErr(t *testing.T) {
+	t.Parallel()
+
+	r := NewRedactor()
+	r.Add("supersecretvalue")
+
+	if r.RedactErr(nil) != nil {
+		t.Fatal("nil must stay nil")
+	}
+
+	plain := errors.New("nothing to hide")
+	if !errors.Is(r.RedactErr(plain), plain) {
+		t.Fatal("errors without secrets must be returned unchanged")
+	}
+
+	cause := errors.New("login failed for supersecretvalue")
+	got := r.RedactErr(cause)
+
+	if strings.Contains(got.Error(), "supersecret") {
+		t.Fatalf("leaked: %v", got)
+	}
+
+	if !errors.Is(got, cause) {
+		t.Fatal("redacted error must keep the original in the chain")
+	}
+}

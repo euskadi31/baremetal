@@ -15,8 +15,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func makeTarGz(t *testing.T, files map[string]string, extra ...tar.Header) []byte {
@@ -456,5 +458,118 @@ func TestCompareTags(t *testing.T) {
 
 	if compareTags("v2.338.2", "v2.99.0") <= 0 || compareTags("v2.1", "v2.1.0") != 0 || compareTags("v1.0.0", "v2.0.0") >= 0 {
 		t.Fatal("compareTags wrong")
+	}
+}
+
+func TestEnsureUsesCacheForPinnedTagWithoutNetwork(t *testing.T) {
+	if _, err := AssetName(runtime.GOOS, runtime.GOARCH, "v1"); err != nil {
+		t.Skip("platform has no official runner")
+	}
+
+	arc := archiveFor(t)
+	f := newFakeReleases(t, arc, sum(arc))
+	c := f.cache(t.TempDir())
+
+	if _, err := c.Ensure(context.Background(), runtime.GOOS, runtime.GOARCH, "v2.999.0"); err != nil {
+		t.Fatal(err)
+	}
+
+	f.srv.Close() // network gone
+
+	d, err := c.Ensure(context.Background(), runtime.GOOS, runtime.GOARCH, "v2.999.0")
+	if err != nil || d.Tag != "v2.999.0" {
+		t.Fatalf("pinned tag must be served from cache offline: %v", err)
+	}
+}
+
+func TestEnsureLatestWithNoCacheAndNoNetworkFails(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusServiceUnavailable) }))
+	defer srv.Close()
+
+	c := &Cache{Dir: t.TempDir(), Source: Source{APIBase: srv.URL, DownloadPrefix: srv.URL, HTTP: srv.Client()}}
+	if _, err := c.Ensure(context.Background(), runtime.GOOS, runtime.GOARCH, "latest"); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestOfficialSourceAndNewCache(t *testing.T) {
+	t.Parallel()
+
+	s := OfficialSource()
+	if s.APIBase != "https://api.github.com/repos/actions/runner/releases" || s.DownloadPrefix != "https://github.com/actions/runner/releases/download/" {
+		t.Fatalf("official source must point at actions/runner: %+v", s)
+	}
+
+	if c := NewCache("/x"); c.Dir != "/x" || c.Source.HTTP == nil {
+		t.Fatal("NewCache")
+	}
+}
+
+func TestExtractZipRejectsSymlinkAndOversize(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	var buf bytes.Buffer
+
+	zw := zip.NewWriter(&buf)
+	h := &zip.FileHeader{Name: "link"}
+	h.SetMode(os.ModeSymlink | 0o777)
+
+	w, _ := zw.CreateHeader(h)
+	_, _ = w.Write([]byte("/etc/passwd"))
+	_ = zw.Close()
+
+	arc := filepath.Join(dir, "s.zip")
+	_ = os.WriteFile(arc, buf.Bytes(), 0o600)
+
+	if err := Extract(arc, filepath.Join(dir, "o")); !errors.Is(err, ErrUnsafeArchive) {
+		t.Fatalf("zip symlinks must be rejected, got %v", err)
+	}
+}
+
+func TestLatestResolutionIsCached(t *testing.T) {
+	if _, err := AssetName(runtime.GOOS, runtime.GOARCH, "v1"); err != nil {
+		t.Skip("platform has no official runner")
+	}
+
+	arc := archiveFor(t)
+
+	var apiCalls atomic.Int32
+
+	f := newFakeReleases(t, arc, sum(arc))
+	wrapped := f.srv.Config.Handler
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			apiCalls.Add(1)
+		}
+
+		wrapped.ServeHTTP(w, r)
+	})
+
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := f.cache(t.TempDir())
+	c.Now = func() time.Time { return now }
+
+	for range 5 { // a burst of runner starts
+		if _, err := c.Ensure(context.Background(), runtime.GOOS, runtime.GOARCH, "latest"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if apiCalls.Load() != 1 {
+		t.Fatalf("API calls = %d, want 1 within the TTL", apiCalls.Load())
+	}
+
+	now = now.Add(2 * time.Hour)
+
+	if _, err := c.Ensure(context.Background(), runtime.GOOS, runtime.GOARCH, "latest"); err != nil {
+		t.Fatal(err)
+	}
+
+	if apiCalls.Load() != 2 {
+		t.Fatalf("API calls = %d, want a refresh after the TTL", apiCalls.Load())
 	}
 }

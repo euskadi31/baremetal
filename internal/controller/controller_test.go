@@ -498,7 +498,6 @@ type scriptedNode struct {
 	pipe *fleet.Pipe
 	mu   sync.Mutex
 	cmds []fleet.Command
-	ch   chan struct{}
 	// refuse makes Handle fail, simulating a broken node.
 	refuse bool
 }

@@ -43,7 +43,7 @@ func rootOpts(c *chownRec, mutate func(*Options)) Options {
 		Lookup: func(string) (identity, error) { return identity{UID: 1234, GID: 5678, Groups: []uint32{5678, 99}}, nil },
 		Chown:  c.chown,
 		// Real setuid needs root; tests record the credential instead of applying it.
-		Credential: func(cmd *exec.Cmd, id identity) error { return setCredential(cmd, id) },
+		Credential: setCredential,
 	}
 	if mutate != nil {
 		mutate(&o)
@@ -293,7 +293,7 @@ func TestLookupViaID(t *testing.T) {
 		t.Fatal("want error")
 	}
 
-	if _, err := lookupViaID("x", func(a ...string) ([]byte, error) { return []byte("notanumber"), nil }); err == nil {
+	if _, err := lookupViaID("x", func(...string) ([]byte, error) { return []byte("notanumber"), nil }); err == nil {
 		t.Fatal("want error on garbage output")
 	}
 

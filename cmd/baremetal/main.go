@@ -8,8 +8,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/euskadi31/baremetal/internal/app"
 	"github.com/spf13/cobra"
+
+	"github.com/euskadi31/baremetal/internal/app"
 )
 
 // Set at build time with -ldflags "-X main.version=...".
