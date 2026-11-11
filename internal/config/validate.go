@@ -150,12 +150,46 @@ func (c *Config) validateGitHub(v *validator) {
 	}
 }
 
-func (c *Config) validateExecutors(v *validator) {
-	for i := range c.Pools {
-		if c.Pools[i].Executor == ExecUser && c.Executors.User.Account == "" {
-			v.add("executors.user.account", "required when a pool uses the user executor (pools[%d])", i)
+var (
+	imageRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$`)
+	accountRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+)
 
-			break
+func (c *Config) validateExecutors(v *validator) {
+	usesUser, usesContainer := false, false
+
+	for i := range c.Pools {
+		usesUser = usesUser || c.Pools[i].Executor == ExecUser
+		usesContainer = usesContainer || c.Pools[i].Executor == ExecContainer
+
+		if img := c.Pools[i].Image; img != "" && !imageRefRe.MatchString(img) {
+			v.add(fmt.Sprintf("pools[%d].image", i), "%q is not a valid image reference (no spaces, must not start with '-')", img)
+		}
+	}
+
+	if usesUser {
+		switch acct := c.Executors.User.Account; {
+		case acct == "":
+			v.add("executors.user.account", "required when a pool uses the user executor")
+		case acct == "root" || acct == "0" || acct == "Administrator":
+			v.add("executors.user.account", "%q is a privileged account: jobs must never run as root or administrator; use a dedicated unprivileged account", acct)
+		case !accountRe.MatchString(acct):
+			v.add("executors.user.account", "%q is not a valid account name", acct)
+		}
+	}
+
+	if usesContainer || c.Executors.Container.Privileged || c.Executors.Container.MountDockerSocket {
+		ct := c.Executors.Container
+		if !slices.Contains([]string{"missing", "always", "never"}, ct.PullPolicy) {
+			v.add("executors.container.pull_policy", "must be missing, always or never (got %q)", ct.PullPolicy)
+		}
+
+		if ct.PidsLimit < 0 {
+			v.add("executors.container.pids_limit", "must not be negative")
+		}
+
+		if ct.Image != "" && !imageRefRe.MatchString(ct.Image) {
+			v.add("executors.container.image", "%q is not a valid image reference", ct.Image)
 		}
 	}
 

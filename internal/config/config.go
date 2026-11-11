@@ -168,7 +168,14 @@ type NativeConfig struct {
 // ContainerConfig configures the OCI executor.
 type ContainerConfig struct {
 	Runtime string `yaml:"runtime"` // auto | docker | podman
-	Image   string `yaml:"image"`
+	// Image is the default OCI image for container pools
+	// (default ghcr.io/actions/actions-runner:latest). It must match the node's
+	// CPU architecture.
+	Image string `yaml:"image"`
+	// PullPolicy is missing (default), always or never.
+	PullPolicy string `yaml:"pull_policy"`
+	// PidsLimit caps processes per runner container (0 = default 4096).
+	PidsLimit int `yaml:"pids_limit"`
 	// Privileged, MountDockerSocket default to false and are never enabled
 	// implicitly. They exist for workflows that need nested Docker.
 	Privileged        bool `yaml:"privileged"`

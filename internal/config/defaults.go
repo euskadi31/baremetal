@@ -9,6 +9,9 @@ import (
 	"github.com/euskadi31/baremetal/internal/resources"
 )
 
+// DefaultRunnerImage is the official GitHub runner image used by container pools.
+const DefaultRunnerImage = "ghcr.io/actions/actions-runner:latest"
+
 // Default listen address: loopback only. Remote agents require an explicit
 // non-loopback address.
 const DefaultControllerListen = "127.0.0.1:7443"
@@ -125,6 +128,14 @@ func (c *Config) ApplyDefaults() {
 
 	if c.Executors.Container.Runtime == "" {
 		c.Executors.Container.Runtime = "auto"
+	}
+
+	if c.Executors.Container.PullPolicy == "" {
+		c.Executors.Container.PullPolicy = "missing"
+	}
+
+	if c.Executors.Container.Image == "" {
+		c.Executors.Container.Image = DefaultRunnerImage
 	}
 
 	for i := range c.Pools {

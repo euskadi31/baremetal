@@ -129,7 +129,9 @@ func TestValidate(t *testing.T) {
 		{"reserved microvm", mutate(func(c *Config) { c.Pools[0].Executor = "microvm" }), "reserved for a future release"},
 		{"reserved vm", mutate(func(c *Config) { c.Pools[0].Executor = "vm" }), "not implemented"},
 		{"container on mac", mutate(func(c *Config) { c.Pools[0].Executor, c.Pools[0].OS = ExecContainer, "darwin" }), "only supported on linux"},
-		{"container no image", mutate(func(c *Config) { c.Pools[0].Executor, c.Pools[0].Image = ExecContainer, "" }), "need an image"},
+		{"container no image", mutate(func(c *Config) {
+			c.Pools[0].Executor, c.Pools[0].Image, c.Executors.Container.Image = ExecContainer, "", ""
+		}), "need an image"},
 		{"user on windows", mutate(func(c *Config) { c.Pools[0].Executor, c.Pools[0].OS = ExecUser, "windows" }), "not available on windows"},
 		{"bad os", mutate(func(c *Config) { c.Pools[0].OS = "plan9" }), "pools[0].os"},
 		{"bad arch", mutate(func(c *Config) { c.Pools[0].Arch = "riscv" }), "pools[0].arch"},
@@ -405,5 +407,72 @@ func TestValidateExecutorSettings(t *testing.T) {
 	c.Cache.PersistentPaths = []string{"/var/cache/go"}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestContainerDefaultsAndValidation(t *testing.T) {
+	t.Parallel()
+
+	c := mustParse(t, validYAML)
+	c.Pools[0].Executor = ExecContainer
+	c.Pools[0].Image = ""
+	c.ApplyDefaults()
+
+	if c.Pools[0].Image != DefaultRunnerImage || c.Executors.Container.PullPolicy != "missing" {
+		t.Fatalf("defaults: %q %q", c.Pools[0].Image, c.Executors.Container.PullPolicy)
+	}
+
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		edit func(c *Config)
+		want string
+	}{
+		{"bad pull policy", func(c *Config) { c.Executors.Container.PullPolicy = "sometimes" }, "pull_policy"},
+		{"negative pids", func(c *Config) { c.Executors.Container.PidsLimit = -1 }, "pids_limit"},
+		{"option-like image", func(c *Config) { c.Pools[0].Image = "--privileged" }, "not a valid image reference"},
+		{"spaced image", func(c *Config) { c.Pools[0].Image = "a b" }, "not a valid image reference"},
+		{"bad default image", func(c *Config) { c.Executors.Container.Image = "-v" }, "executors.container.image"},
+	}
+
+	for _, tt := range tests {
+		c := mustParse(t, validYAML)
+		c.Pools[0].Executor = ExecContainer
+		c.Pools[0].Image = "example.com/runner:1"
+		tt.edit(c)
+
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", tt.name, err, tt.want)
+		}
+	}
+
+	// Nested-Docker opt-ins are validated even without a container pool.
+	c2 := mustParse(t, validYAML)
+	c2.Executors.Container.MountDockerSocket = true
+	c2.Executors.Container.PullPolicy = "bogus"
+
+	if err := c2.Validate(); err == nil {
+		t.Fatal("opt-in settings must be validated")
+	}
+}
+
+func TestUserExecutorAccountValidation(t *testing.T) {
+	t.Parallel()
+
+	for acct, want := range map[string]string{
+		"root": "never run as root", "0": "never run as root", "Administrator": "never run as root",
+		"bad name!": "not a valid account name", "a/b": "not a valid account name", "ci-runner": "",
+	} {
+		c := mustParse(t, validYAML)
+		c.Pools[0].Executor = ExecUser
+		c.Executors.User.Account = acct
+
+		err := c.Validate()
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("account %q: got %v, want %q", acct, err, want)
+		}
 	}
 }

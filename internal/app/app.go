@@ -17,7 +17,9 @@ import (
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/controller"
 	"github.com/euskadi31/baremetal/internal/executor"
+	"github.com/euskadi31/baremetal/internal/executor/container"
 	"github.com/euskadi31/baremetal/internal/executor/native"
+	"github.com/euskadi31/baremetal/internal/executor/user"
 	"github.com/euskadi31/baremetal/internal/github"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/resources"
@@ -85,13 +87,35 @@ func GitHubClient(cfg *config.Config, bi BuildInfo, log *slog.Logger, red *obser
 }
 
 // Executors builds the executor set available to this node's configuration.
+// Executors that cannot work on this host are still registered where the
+// platform could support them, so Check reports an actionable reason instead
+// of the pool silently falling back to a different isolation level.
 func Executors(cfg *config.Config) map[string]executor.Executor {
-	return map[string]executor.Executor{
+	exs := map[string]executor.Executor{
 		config.ExecNative: native.New(native.Options{
 			WorkRoot: cfg.Node.WorkDir, Home: cfg.Executors.Native.Home, EnvPassthrough: cfg.Executors.Native.EnvPassthrough,
 			ExtraPath: cfg.Executors.Native.ExtraPath, Caffeinate: cfg.Executors.Native.Caffeinate,
 		}),
 	}
+
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		if cfg.Executors.User.Account != "" {
+			exs[config.ExecUser] = user.New(user.Options{
+				Account: cfg.Executors.User.Account, WorkRoot: cfg.Node.WorkDir, EnvPassthrough: cfg.Executors.Native.EnvPassthrough,
+				ExtraPath: cfg.Executors.Native.ExtraPath,
+			})
+		}
+	}
+
+	if runtime.GOOS == "linux" {
+		c := cfg.Executors.Container
+		exs[config.ExecContainer] = container.New(container.Options{
+			Runtime: c.Runtime, DefaultImage: c.Image, PullPolicy: c.PullPolicy, PidsLimit: c.PidsLimit,
+			Privileged: c.Privileged, MountDockerSocket: c.MountDockerSocket, Logger: slog.Default().With("executor", "container"),
+		})
+	}
+
+	return exs
 }
 
 // NodeID derives a stable node ID from the node name.
