@@ -1,0 +1,194 @@
+// Package config loads, defaults and validates the Baremetal YAML
+// configuration. The schema is versioned; see docs/configuration.md for the
+// migration strategy.
+package config
+
+import (
+	"github.com/euskadi31/baremetal/internal/resources"
+)
+
+// CurrentVersion is the configuration schema version this binary writes and
+// understands natively.
+const CurrentVersion = 1
+
+// Operating modes.
+const (
+	ModeStandalone = "standalone"
+	ModeController = "controller"
+	ModeAgent      = "agent"
+)
+
+// Executor names.
+const (
+	ExecNative    = "native"
+	ExecUser      = "user"
+	ExecContainer = "container"
+)
+
+// Config is the root of the YAML document.
+type Config struct {
+	Version       int                 `yaml:"version"`
+	Mode          string              `yaml:"mode"`
+	DataDir       string              `yaml:"data_dir"`
+	Log           LogConfig           `yaml:"log"`
+	GitHub        GitHubConfig        `yaml:"github"`
+	Controller    ControllerConfig    `yaml:"controller"`
+	Agent         AgentConfig         `yaml:"agent"`
+	Node          NodeConfig          `yaml:"node"`
+	Pools         []Pool              `yaml:"pools"`
+	Runner        RunnerConfig        `yaml:"runner"`
+	Executors     ExecutorsConfig     `yaml:"executors"`
+	Security      SecurityConfig      `yaml:"security"`
+	Cache         CacheConfig         `yaml:"cache"`
+	Observability ObservabilityConfig `yaml:"observability"`
+}
+
+// LogConfig controls structured logging.
+type LogConfig struct {
+	Level  string `yaml:"level"`  // debug, info, warn, error
+	Format string `yaml:"format"` // text, json
+}
+
+// GitHubConfig identifies the GitHub target and credentials. Only the
+// controller (and standalone mode) ever reads these.
+type GitHubConfig struct {
+	// URL is https://github.com/<owner>/<repo> (repository scope) or
+	// https://github.com/<org> (organization scope).
+	URL         string     `yaml:"url"`
+	RunnerGroup string     `yaml:"runner_group"`
+	Auth        AuthConfig `yaml:"auth"`
+}
+
+// AuthConfig selects how the controller authenticates. Secret values never
+// live in this file: they are referenced by file path or environment name.
+type AuthConfig struct {
+	Type      string        `yaml:"type"` // pat | app
+	TokenFile string        `yaml:"token_file"`
+	TokenEnv  string        `yaml:"token_env"`
+	App       GitHubAppAuth `yaml:"app"`
+}
+
+// GitHubAppAuth references GitHub App credentials.
+type GitHubAppAuth struct {
+	ClientID       string `yaml:"client_id"`
+	InstallationID int64  `yaml:"installation_id"`
+	PrivateKeyFile string `yaml:"private_key_file"`
+}
+
+// ControllerConfig configures the controller's agent-facing listener.
+type ControllerConfig struct {
+	// Listen is the gRPC address for remote agents. Loopback by default.
+	Listen string `yaml:"listen"`
+	// Advertise is the address agents should dial, when different from Listen.
+	Advertise string `yaml:"advertise"`
+}
+
+// AgentConfig configures a remote agent.
+type AgentConfig struct {
+	Controller string `yaml:"controller"` // host:port of the controller
+}
+
+// NodeConfig describes this machine's contribution to the fleet.
+type NodeConfig struct {
+	Name   string            `yaml:"name"`
+	Labels map[string]string `yaml:"labels"`
+	// Reserve is withheld from runners. Zero fields mean "automatic".
+	Reserve resources.Reserve `yaml:"reserve"`
+	// MaxRunners caps concurrent runners on this node. Zero means no extra cap.
+	MaxRunners int `yaml:"max_runners"`
+	// CPUOvercommit > 1 explicitly allows logical CPU overcommit. Memory and
+	// disk are never overcommitted.
+	CPUOvercommit float64 `yaml:"cpu_overcommit"`
+	// WorkDir holds runner instance directories. Default: <data_dir>/work.
+	WorkDir string `yaml:"work_dir"`
+}
+
+// Pool maps one GitHub runner scale set to a homogeneous kind of runner.
+type Pool struct {
+	Name     string   `yaml:"name"` // also the scale set name and default label
+	Labels   []string `yaml:"labels"`
+	OS       string   `yaml:"os"`
+	Arch     string   `yaml:"arch"`
+	Executor string   `yaml:"executor"`
+	// Runner is the hard reservation per runner instance.
+	Runner     resources.Spec `yaml:"runner"`
+	MinIdle    int            `yaml:"min_idle"`
+	MaxRunners int            `yaml:"max_runners"`
+	// Nodes restricts placement to the named nodes. Empty means any match.
+	Nodes []string `yaml:"nodes"`
+	// NodeSelector requires matching node labels.
+	NodeSelector map[string]string `yaml:"node_selector"`
+	// Image is the OCI image for the container executor.
+	Image string `yaml:"image"`
+}
+
+// RunnerConfig controls acquisition of the official GitHub runner.
+type RunnerConfig struct {
+	// Version is a release tag such as "v2.338.2" or "latest".
+	Version string `yaml:"version"`
+	// CacheDir stores verified distributions. Default: <data_dir>/cache/runner.
+	CacheDir string `yaml:"cache_dir"`
+	// RegistrationTimeout bounds how long a started runner may take to become ready.
+	RegistrationTimeout Duration `yaml:"registration_timeout"`
+	// StopGrace is the graceful-shutdown window before a forced kill.
+	StopGrace Duration `yaml:"stop_grace"`
+	// IdleGrace is how long a ready runner must be idle before scale-down may remove it.
+	IdleGrace Duration `yaml:"idle_grace"`
+}
+
+// ExecutorsConfig holds executor-specific settings.
+type ExecutorsConfig struct {
+	Native    NativeConfig    `yaml:"native"`
+	User      UserConfig      `yaml:"user"`
+	Container ContainerConfig `yaml:"container"`
+}
+
+// UserConfig configures the dedicated-user executor. Baremetal does not create
+// accounts: the named account must already exist, and the agent must be able to
+// switch to it (see docs/executors.md).
+type UserConfig struct {
+	// Account is the existing unprivileged operating system user that runs jobs.
+	Account string `yaml:"account"`
+}
+
+// NativeConfig configures the native process executor.
+type NativeConfig struct {
+	// Home overrides the HOME of runner processes. Empty = per-instance home.
+	Home string `yaml:"home"`
+	// EnvPassthrough lists host environment variable names visible to jobs
+	// in addition to a minimal safe set.
+	EnvPassthrough []string `yaml:"env_passthrough"`
+	// ExtraPath entries are prepended to PATH for runners (services start with
+	// a minimal PATH, e.g. /opt/homebrew/bin on macOS).
+	ExtraPath []string `yaml:"extra_path"`
+	// Caffeinate keeps macOS awake while jobs run (never changes system settings).
+	Caffeinate bool `yaml:"caffeinate"`
+}
+
+// ContainerConfig configures the OCI executor.
+type ContainerConfig struct {
+	Runtime string `yaml:"runtime"` // auto | docker | podman
+	Image   string `yaml:"image"`
+	// Privileged, MountDockerSocket default to false and are never enabled
+	// implicitly. They exist for workflows that need nested Docker.
+	Privileged        bool `yaml:"privileged"`
+	MountDockerSocket bool `yaml:"mount_docker_socket"`
+}
+
+// SecurityConfig holds explicit security acknowledgements.
+type SecurityConfig struct {
+	// AllowNativeOnPublicRepo must be true to attach a non-isolated executor
+	// to a public repository.
+	AllowNativeOnPublicRepo bool `yaml:"allow_native_on_public_repo"`
+}
+
+// CacheConfig lists persistent directories that cleanup must never delete.
+type CacheConfig struct {
+	PersistentPaths []string `yaml:"persistent_paths"`
+}
+
+// ObservabilityConfig configures optional telemetry.
+type ObservabilityConfig struct {
+	// MetricsListen, when set, serves Prometheus metrics (e.g. 127.0.0.1:9477).
+	MetricsListen string `yaml:"metrics_listen"`
+}

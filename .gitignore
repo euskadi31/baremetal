@@ -1,0 +1,11 @@
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+.DS_Store
+/baremetal
+/baremetal.exe
+*.db
+*.db-wal
+*.db-shm
