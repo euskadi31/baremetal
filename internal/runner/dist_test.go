@@ -319,12 +319,14 @@ func TestExtractTarRejectsTraversalAndSpecials(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string][]tar.Header{
-		"traversal":      {{Name: "../evil", Typeflag: tar.TypeReg, Mode: 0o644}},
-		"absolute":       {{Name: "/etc/evil", Typeflag: tar.TypeReg, Mode: 0o644}},
-		"symlink escape": {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"}},
-		"abs symlink":    {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}},
-		"hardlink":       {{Name: "h", Typeflag: tar.TypeLink, Linkname: "x"}},
-		"device":         {{Name: "d", Typeflag: tar.TypeChar}},
+		"traversal":                {{Name: "../evil", Typeflag: tar.TypeReg, Mode: 0o644}},
+		"absolute":                 {{Name: "/etc/evil", Typeflag: tar.TypeReg, Mode: 0o644}},
+		"symlink escape":           {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"}},
+		"abs symlink":              {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}},
+		"rooted symlink (windows)": {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: `\Windows\System32`}},
+		"drive symlink":            {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: `C:\Windows`}},
+		"hardlink":                 {{Name: "h", Typeflag: tar.TypeLink, Linkname: "x"}},
+		"device":                   {{Name: "d", Typeflag: tar.TypeChar}},
 	}
 
 	for name, hdrs := range cases {

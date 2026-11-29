@@ -1,10 +1,16 @@
 package distributed
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -296,7 +302,28 @@ func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
 		Backoff: backoff.Policy{Base: 10 * time.Millisecond, Max: 50 * time.Millisecond, Factor: 2}, Logger: testLogger()})
 
 	acfg := r.agentConfig(a, 4, true)
-	acfg.Emit = client.Emit
+
+	// Record what the agent did, to explain a failure on any platform.
+	agentLog := &lockedBuffer{}
+	acfg.Logger = slog.New(slog.NewTextHandler(agentLog, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	var events []string
+
+	var evMu sync.Mutex
+
+	acfg.Emit = func(e fleet.Event) {
+		evMu.Lock()
+		events = append(events, string(e.Kind)+" "+e.Error)
+		evMu.Unlock()
+		client.Emit(e)
+	}
+
+	explain := func() string {
+		evMu.Lock()
+		defer evMu.Unlock()
+
+		return fmt.Sprintf("events: %q\nagent log:\n%s", events, agentLog.String())
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -324,7 +351,18 @@ func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	eventually(t, "orphan running locally", func() bool { return ag.ActiveCount() == 1 })
+	started := func() bool {
+		evMu.Lock()
+		defer evMu.Unlock()
+
+		return ag.ActiveCount() == 1 && slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, string(fleet.EvStarted)) })
+	}
+
+	for deadline := time.Now().Add(30 * time.Second); !started(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("orphan never started locally\n%s", explain())
+		}
+	}
 
 	go func() { _ = client.Run(ctx) }()
 
@@ -336,9 +374,16 @@ func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
 
 	// It really ran and was terminated by the controller's stop (diagnostics are
 	// only written for a process that started and exited).
+	// Unix stops gracefully (SIGTERM); Windows has no such signal and the
+	// stop ends the Job Object (forced).
+	want := "signal: SIGTERM"
+	if runtime.GOOS == "windows" {
+		want = "forced: true"
+	}
+
 	diag, err := os.ReadFile(filepath.Join(a.cfg.DataDir, "diag", "rorphan.log"))
-	if err != nil || !strings.Contains(string(diag), "signal: SIGTERM") {
-		t.Fatalf("orphan was not stopped by the controller: %v\n%s", err, diag)
+	if err != nil || !strings.Contains(string(diag), want) {
+		t.Fatalf("orphan was not stopped by the controller: %v\n%s\n%s", err, diag, explain())
 	}
 
 	if r.gh.Snapshot().JITCalls != 0 {
@@ -378,4 +423,24 @@ func TestLostNodeRunnersAreRevivedOnReturn(t *testing.T) {
 
 		return x.State == runner.Ready
 	})
+}
+
+// lockedBuffer is a bytes.Buffer safe for concurrent writers (slog handlers).
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.b.String()
 }

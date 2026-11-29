@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ pools:
 		t.Fatal(err)
 	}
 
-	files := map[string]bool{"/data/cache/runner/v2.1.0/linux-amd64/.verified": true}
+	files := map[string]bool{filepath.FromSlash("/data/cache/runner/v2.1.0/linux-amd64/.verified"): true}
 
 	return DoctorEnv{
 		GOOS: "linux", GOARCH: "amd64", Cfg: cfg, CfgPath: "/data/config.yaml",
@@ -75,7 +76,7 @@ pools:
 		WritableDir: func(string) error { return nil },
 		DiskFree:    func(string) (resources.Bytes, error) { return 500 * resources.GiB, nil },
 		ReadDir: func(p string) ([]os.DirEntry, error) {
-			if p == "/data/cache/runner" {
+			if p == filepath.FromSlash("/data/cache/runner") {
 				return []os.DirEntry{dirEntry{name: "v2.1.0", dir: true}}, nil
 			}
 
@@ -229,6 +230,10 @@ func TestDoctorGitHub(t *testing.T) {
 
 	t.Run("insecure token file", func(t *testing.T) {
 		t.Parallel()
+
+		if runtime.GOOS == "windows" {
+			t.Skip("file mode bits are not enforced on Windows (ACLs are not checked)")
+		}
 
 		env := goodEnv(t)
 		open := filepath.Join(tokDir, "open")
@@ -515,7 +520,7 @@ func TestDoctorNodeCertificates(t *testing.T) {
 		entries = append(entries, dirEntry{name: "key.pem.d", dir: true}, dirEntry{name: "notes.txt"})
 		prev := env.ReadDir
 		env.ReadDir = func(p string) ([]os.DirEntry, error) {
-			if p == "/data/pki" {
+			if p == filepath.FromSlash("/data/pki") {
 				return entries, nil
 			}
 

@@ -511,14 +511,16 @@ func extractTarGz(archive, dst string) error {
 }
 
 func makeSymlink(root, target, linkname string) error {
-	// The link must resolve inside root.
-	resolved := linkname
-	if !filepath.IsAbs(linkname) {
-		resolved = filepath.Join(filepath.Dir(target), linkname)
+	// A rooted target is refused on every OS. filepath.IsAbs alone is not
+	// enough: on Windows "/etc/passwd" is not absolute, yet the link resolves
+	// to the root of the current drive, outside the extraction root.
+	if rootedLink(linkname) {
+		return fmt.Errorf("%w: symlink %q escapes extraction root", ErrUnsafeArchive, linkname)
 	}
 
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(linkname) {
+	// The link must resolve inside root.
+	rel, err := filepath.Rel(root, filepath.Join(filepath.Dir(target), linkname))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("%w: symlink %q escapes extraction root", ErrUnsafeArchive, linkname)
 	}
 
@@ -527,6 +529,13 @@ func makeSymlink(root, target, linkname string) error {
 	}
 
 	return os.Symlink(linkname, target)
+}
+
+// rootedLink reports whether a symlink target is anchored anywhere but its
+// own directory: Unix or Windows roots, drive letters and UNC paths.
+func rootedLink(linkname string) bool {
+	return filepath.IsAbs(linkname) || strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, `\`) ||
+		filepath.VolumeName(linkname) != "" || strings.Contains(linkname, ":")
 }
 
 func extractZip(archive, dst string) error {

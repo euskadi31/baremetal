@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
-	"path/filepath"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +20,7 @@ func (s *systemd) unitName(sp Spec) string { return sp.Name + ".service" }
 
 func (s *systemd) unitPath(sp Spec) string {
 	if sp.UserMode {
-		return filepath.Join(s.o.Home, ".config", "systemd", "user", s.unitName(sp))
+		return path.Join(s.o.Home, ".config", "systemd", "user", s.unitName(sp))
 	}
 
 	return "/etc/systemd/system/" + s.unitName(sp)

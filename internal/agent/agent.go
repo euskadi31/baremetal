@@ -277,14 +277,24 @@ func (a *Agent) stop(id string) {
 	}()
 }
 
-func (a *Agent) setPhase(l *local, k fleet.EventKind) {
-	a.mu.Lock()
-	l.phase = k
-	a.mu.Unlock()
-}
+// startupRank orders the start-up phases. The runner's output is read
+// concurrently with run(), so the ready marker can be seen before run()
+// reports EvStarted; such a late, backward step is dropped.
+var startupRank = map[fleet.EventKind]int{fleet.EvPreparing: 1, fleet.EvStarted: 2, fleet.EvReady: 3, fleet.EvRunning: 4}
 
 func (a *Agent) emit(l *local, k fleet.EventKind, mod func(*fleet.Event)) {
-	a.setPhase(l, k)
+	a.mu.Lock()
+	cur, next := startupRank[l.phase], startupRank[k]
+	backward := next > 0 && cur > next
+
+	if !backward {
+		l.phase = k
+	}
+	a.mu.Unlock()
+
+	if backward {
+		return
+	}
 
 	e := fleet.Event{RunnerID: l.id, Kind: k}
 	if mod != nil {

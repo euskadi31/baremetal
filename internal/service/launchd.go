@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
-	"path/filepath"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,7 +21,7 @@ func LabelFor(name string) string { return "tools.baremetal." + name }
 
 func (l *launchd) plistPath(sp Spec) string {
 	if sp.UserMode {
-		return filepath.Join(l.o.Home, "Library", "LaunchAgents", LabelFor(sp.Name)+".plist")
+		return path.Join(l.o.Home, "Library", "LaunchAgents", LabelFor(sp.Name)+".plist")
 	}
 
 	return "/Library/LaunchDaemons/" + LabelFor(sp.Name) + ".plist"
@@ -119,32 +119,32 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 	}
 
 	target := l.domain(sp) + "/" + LabelFor(sp.Name)
-	path := l.plistPath(sp)
+	plist := l.plistPath(sp)
 	loaded := []string{"launchctl", "print", target}
 
 	switch op {
 	case OpInstall:
 		acts := []Action{}
 		if sp.LogFile != "" {
-			acts = append(acts, Action{Kind: KindMkdir, Path: filepath.Dir(sp.LogFile), Mode: 0o700, Elevation: elev})
+			acts = append(acts, Action{Kind: KindMkdir, Path: path.Dir(sp.LogFile), Mode: 0o700, Elevation: elev})
 		}
 
 		acts = append(acts,
-			Action{Kind: KindWriteFile, Path: path, Mode: 0o644, Content: RenderPlist(sp), Elevation: elev},
+			Action{Kind: KindWriteFile, Path: plist, Mode: 0o644, Content: RenderPlist(sp), Elevation: elev},
 			// If it is already loaded, reload so the new definition takes effect.
 			Action{Kind: KindExec, Desc: "unload old definition", If: loaded, Argv: []string{"launchctl", "bootout", target}, Elevation: elev},
-			Action{Kind: KindExec, Desc: "load updated definition", If: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), path}, Elevation: elev},
+			Action{Kind: KindExec, Desc: "load updated definition", If: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
 		)
 
 		return acts, nil
 	case OpUninstall:
 		return []Action{
 			{Kind: KindExec, Desc: "unload", If: loaded, Argv: []string{"launchctl", "bootout", target}, Elevation: elev},
-			{Kind: KindRemove, Path: path, Elevation: elev},
+			{Kind: KindRemove, Path: plist, Elevation: elev},
 		}, nil
 	case OpStart:
 		return []Action{
-			{Kind: KindExec, Desc: "load", Unless: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), path}, Elevation: elev},
+			{Kind: KindExec, Desc: "load", Unless: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
 			{Kind: KindExec, Desc: "start", Argv: []string{"launchctl", "kickstart", target}, Elevation: elev},
 		}, nil
 	case OpStop:
@@ -153,7 +153,7 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 	case OpRestart:
 		return []Action{
 			{Kind: KindExec, Desc: "unload", If: loaded, Argv: []string{"launchctl", "bootout", target}, IgnoreError: true, Elevation: elev},
-			{Kind: KindExec, Desc: "load", Argv: []string{"launchctl", "bootstrap", l.domain(sp), path}, Elevation: elev},
+			{Kind: KindExec, Desc: "load", Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
 		}, nil
 	}
 

@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"net"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -271,10 +273,32 @@ func (c *Config) validateExecutors(v *validator) {
 			continue
 		}
 
-		if c.Node.WorkDir != "" && (p == c.Node.WorkDir || strings.HasPrefix(p, strings.TrimRight(c.Node.WorkDir, "/\\")+"/") || strings.HasPrefix(p, strings.TrimRight(c.Node.WorkDir, "/\\")+"\\")) {
+		if c.Node.WorkDir != "" && insideDir(p, c.Node.WorkDir) {
 			v.add(fmt.Sprintf("cache.persistent_paths[%d]", i), "%q is inside node.work_dir, which is wiped after every job; choose a path outside %q", p, c.Node.WorkDir)
 		}
 	}
+}
+
+// insideDir reports whether p is dir or below it, comparing cleaned paths
+// with either separator (and, on Windows, ignoring case).
+func insideDir(p, dir string) bool {
+	norm := func(s string) string {
+		s = filepath.Clean(filepath.FromSlash(strings.ReplaceAll(s, "\\", "/")))
+		if runtime.GOOS == "windows" {
+			s = strings.ToLower(s)
+		}
+
+		return s
+	}
+
+	p, dir = norm(p), norm(dir)
+	if p == dir {
+		return true
+	}
+
+	rel, err := filepath.Rel(dir, p)
+
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func (c *Config) validatePools(v *validator) {

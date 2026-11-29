@@ -49,7 +49,7 @@ func TestParseValidAndDefaults(t *testing.T) {
 		"runner group default":   c.GitHub.RunnerGroup == "default",
 		"auth pat":               c.GitHub.Auth.Type == "pat",
 		"token env":              c.GitHub.Auth.TokenEnv == "BAREMETAL_GITHUB_TOKEN",
-		"token file under data":  strings.HasPrefix(c.GitHub.Auth.TokenFile, "/tmp/bm"),
+		"token file under data":  strings.HasPrefix(c.GitHub.Auth.TokenFile, filepath.FromSlash("/tmp/bm")),
 		"loopback listen":        strings.HasPrefix(c.Controller.Listen, "127.0.0.1:"),
 		"work dir":               c.Node.WorkDir == filepath.Join(filepath.FromSlash("/tmp/bm"), "work"),
 		"labels default to name": len(c.Pools[0].Labels) == 1 && c.Pools[0].Labels[0] == "baremetal-linux",
@@ -473,6 +473,27 @@ func TestUserExecutorAccountValidation(t *testing.T) {
 		err := c.Validate()
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("account %q: got %v, want %q", acct, err, want)
+		}
+	}
+}
+
+func TestInsideDir(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		p, dir string
+		want   bool
+	}{
+		{"/w", "/w", true},
+		{"/w/cache", "/w", true},
+		{"/w/cache", "/w/", true},
+		{`/w\cache`, "/w", true}, // mixed separators (Windows-style input)
+		{"/w/../x", "/w", false},
+		{"/work2", "/w", false},
+		{"/x/w", "/w", false},
+	} {
+		if got := insideDir(tc.p, tc.dir); got != tc.want {
+			t.Errorf("insideDir(%q, %q) = %v, want %v", tc.p, tc.dir, got, tc.want)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -144,7 +145,7 @@ func TestRotatingFile(t *testing.T) {
 	}
 
 	fi, _ := os.Stat(path)
-	if fi.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows has no POSIX mode bits
 		t.Errorf("log file mode %v, want 0600", fi.Mode().Perm())
 	}
 
