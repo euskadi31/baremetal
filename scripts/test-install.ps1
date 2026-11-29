@@ -1,7 +1,7 @@
 <#
   Smoke test for scripts/install.ps1 against a local fake release served over
-  HTTP. Needs PowerShell (pwsh or Windows PowerShell), Go (to build a tiny fake
-  baremetal.exe) and python3/python (for http.server). Runs on windows-latest in
+  HTTP. Needs PowerShell (pwsh or Windows PowerShell) and Go (to build a tiny
+  fake baremetal.exe and a static file server). Runs on windows-latest in
   .github/workflows/platform.yml. Nothing outside a temp directory is touched.
 #>
 $ErrorActionPreference = 'Stop'
@@ -49,10 +49,44 @@ $api = Join-Path $work 'site\api\repos\euskadi31\baremetal\releases'
 New-Item -ItemType Directory -Path $api -Force | Out-Null
 Set-Content -Path (Join-Path $api 'latest') -Value '{"tag_name": "v0.2.0"}'
 
+# Static file server in Go (Go is needed anyway). Not python: on Windows
+# runners `python3` can be the Microsoft Store alias, which serves nothing.
+$srv = Join-Path $work 'srv'
+New-Item -ItemType Directory -Path $srv | Out-Null
+Set-Content -Path (Join-Path $srv 'main.go') -Value @'
+package main
+
+import (
+	"net/http"
+	"os"
+	"strings"
+)
+
+func main() {
+	files := http.FileServer(http.Dir(os.Args[2]))
+	http.ListenAndServe("127.0.0.1:"+os.Args[1], http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		files.ServeHTTP(w, r)
+	}))
+}
+'@
+Set-Content -Path (Join-Path $srv 'go.mod') -Value "module srv`ngo 1.21`n"
+Push-Location $srv
+& go build -o fileserver.exe .
+Pop-Location
+
 $port = 38000 + (Get-Random -Maximum 1000)
-$py = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
-$server = Start-Process -FilePath $py -ArgumentList @('-m', 'http.server', $port, '--bind', '127.0.0.1') -WorkingDirectory (Join-Path $work 'site') -PassThru -WindowStyle Hidden
-Start-Sleep -Seconds 2
+$server = Start-Process -FilePath (Join-Path $srv 'fileserver.exe') -ArgumentList @("$port", '.') -WorkingDirectory (Join-Path $work 'site') -PassThru -WindowStyle Hidden
+
+$up = $false
+for ($i = 0; $i -lt 60 -and -not $up; $i++) {
+  try { Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/repos/euskadi31/baremetal/releases/latest" | Out-Null; $up = $true }
+  catch { Start-Sleep -Milliseconds 500 }
+}
+if (-not $up) { throw "fake release server did not start on port $port" }
+
 $env:BAREMETAL_API_BASE = "http://127.0.0.1:$port/api"
 $env:BAREMETAL_RELEASE_BASE = "http://127.0.0.1:$port/dl"
 
