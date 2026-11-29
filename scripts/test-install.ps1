@@ -20,11 +20,11 @@ New-Item -ItemType Directory -Path $src | Out-Null
 Set-Content -Path (Join-Path $src 'main.go') -Value @'
 package main
 
-import ("fmt"; "os")
+import ("fmt"; "os"; "strings")
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "version" { fmt.Println("baremetal 0.2.0 (fake)"); return }
-	fmt.Println("fake baremetal ran:", os.Args[1:])
+	fmt.Println("fake baremetal ran:", strings.Join(os.Args[1:], " "))
 }
 '@
 Set-Content -Path (Join-Path $src 'go.mod') -Value "module fake`ngo 1.21`n"
@@ -115,7 +115,8 @@ try {
 
   $bin4 = Join-Path $work 'bin4'
   $out = (& $install -BinDir $bin4 -Run init, --github, https://github.com/o/r) -join "`n"
-  Check 'arguments passed to baremetal' ($out -match 'fake baremetal ran: init --github https://github.com/o/r')
+  Check 'arguments passed to baremetal' ($out -match [regex]::Escape('fake baremetal ran: init --github https://github.com/o/r'))
+  if ($out -notmatch 'fake baremetal ran') { Write-Host "  output was: $out" }
 } finally {
   Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

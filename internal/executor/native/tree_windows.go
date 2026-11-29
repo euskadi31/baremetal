@@ -52,7 +52,7 @@ func (t *treeControl) attach(cmd *exec.Cmd) error {
 
 		return fmt.Errorf("open runner process: %w", err)
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
 		_ = windows.CloseHandle(job)

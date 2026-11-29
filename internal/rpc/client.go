@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -47,10 +48,15 @@ type Client struct {
 	cfg ClientConfig
 	log *slog.Logger
 
-	mu     sync.Mutex
-	node   fleet.Node
-	send   func(*pb.AgentMessage) error // non-nil while connected
-	buf    []fleet.Event
+	mu   sync.Mutex
+	node fleet.Node
+	send func(*pb.AgentMessage) error // non-nil while connected
+	buf  []fleet.Event
+	// sent holds the latest events written to a live stream. A write can
+	// succeed locally while the network is already gone (the connection is
+	// not yet detected as dead), so they are replayed on the next session;
+	// the controller applies events idempotently.
+	sent   []fleet.Event
 	cancel context.CancelFunc // cancels the current session
 	conns  int
 }
@@ -128,6 +134,8 @@ func (c *Client) Emit(e fleet.Event) {
 
 	if c.send != nil && len(c.buf) == 0 {
 		if err := c.send(&pb.AgentMessage{Msg: &pb.AgentMessage_Event{Event: toPBEvent(e)}}); err == nil {
+			c.sent = lastEvents(append(c.sent, e), replayWindow)
+
 			return
 		}
 	}
@@ -222,10 +230,13 @@ func (c *Client) session(parent context.Context) (established bool, err error) {
 		return false, err
 	}
 
-	// Go live: flush buffered events in order, then announce inventory.
+	// Go live: replay what the previous session may have lost, flush buffered
+	// events, in order, then announce inventory.
 	c.mu.Lock()
 
-	for _, e := range c.buf {
+	pending := append(slices.Clone(c.sent), c.buf...)
+
+	for _, e := range pending {
 		if err := send(&pb.AgentMessage{Msg: &pb.AgentMessage_Event{Event: toPBEvent(e)}}); err != nil {
 			c.mu.Unlock()
 
@@ -233,6 +244,7 @@ func (c *Client) session(parent context.Context) (established bool, err error) {
 		}
 	}
 
+	c.sent = lastEvents(pending, replayWindow)
 	c.buf = nil
 	c.send = send
 	c.cancel = cancel
@@ -411,4 +423,16 @@ func Enroll(ctx context.Context, tok enrollment.Token, addr, nodeName string, cs
 	}
 
 	return &EnrollResult{NodeID: resp.NodeId, ClientCert: resp.ClientCertPem, CAPEM: []byte(tok.CAPEM)}, nil
+}
+
+// replayWindow bounds how many already-sent events are replayed after a
+// reconnect.
+const replayWindow = 64
+
+func lastEvents(evs []fleet.Event, n int) []fleet.Event {
+	if len(evs) > n {
+		return slices.Clone(evs[len(evs)-n:])
+	}
+
+	return evs
 }

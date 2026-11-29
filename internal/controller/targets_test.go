@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/config"
+	"github.com/euskadi31/baremetal/internal/fleet"
 	"github.com/euskadi31/baremetal/internal/github"
 	"github.com/euskadi31/baremetal/internal/resources"
 	"github.com/euskadi31/baremetal/internal/runner"
@@ -268,4 +269,48 @@ func TestTargetsConfigErrors(t *testing.T) {
 
 	// An unknown pool (configuration changed across a restart) is not deregistered anywhere.
 	c.deregister(ghRunner{pool: "gone/linux", id: 7})
+}
+
+// Agents replay recent events after a reconnect. Terminal events of runners
+// the controller already finalized must be ignored, while an event showing a
+// live runner the controller does not know still stops it as an orphan.
+func TestReplayedTerminalEventsDoNotStopAnything(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+
+	sn := &scriptedNode{info: fleet.NodeInfo{ID: "s1", Name: "s1", OS: "linux", Arch: "amd64", Executors: []string{"native"},
+		Capacity: resources.Spec{CPU: resources.Cores(8), Memory: 32 * resources.GiB, Disk: 500 * resources.GiB}}}
+	pipe := fleet.NewPipe(sn)
+	sn.pipe = pipe
+
+	if err := h.c.AddNode(h.ctx, pipe); err != nil {
+		t.Fatal(err)
+	}
+
+	stopsFor := func(id string) int {
+		sn.mu.Lock()
+		defer sn.mu.Unlock()
+
+		n := 0
+
+		for _, c := range sn.cmds {
+			if c.Stop != nil && c.Stop.RunnerID == id {
+				n++
+			}
+		}
+
+		return n
+	}
+
+	for _, k := range []fleet.EventKind{fleet.EvExited, fleet.EvStartFailed, fleet.EvCleaned, fleet.EvCleanupFail} {
+		pipe.Emit(fleet.Event{RunnerID: "gone", Kind: k})
+	}
+
+	pipe.Emit(fleet.Event{RunnerID: "orphan", Kind: fleet.EvReady})
+	eventually(t, "live orphan stopped", func() bool { return stopsFor("orphan") == 1 })
+
+	if n := stopsFor("gone"); n != 0 {
+		t.Fatalf("a finished runner was stopped %d time(s) because of replayed events", n)
+	}
 }

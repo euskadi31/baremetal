@@ -9,7 +9,7 @@ func processAlive(pid int) bool {
 	if err != nil {
 		return false
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 
 	ev, err := windows.WaitForSingleObject(h, 0)
 

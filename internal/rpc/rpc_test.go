@@ -934,3 +934,48 @@ func TestClientRefusesImpostorController(t *testing.T) {
 		t.Fatal("agent trusted an unpinned controller")
 	}
 }
+
+// An event written to a stream whose network is already gone is "sent" but
+// lost. Recent events are therefore replayed, in order, on the next session.
+func TestRecentEventsReplayedAfterReconnect(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, nil)
+	pki := e.enroll("node-a")
+	node := &stubNode{info: nodeInfo(pki.NodeID)}
+	client, _ := e.client(pki, node)
+
+	first := e.reg.next(t)
+	eventually(t, "client session live", client.Connected)
+
+	client.Emit(fleet.Event{RunnerID: "r1", Kind: fleet.EvExited, ExitCode: 0})
+	client.Emit(fleet.Event{RunnerID: "r1", Kind: fleet.EvCleaned})
+
+	for range 2 {
+		select {
+		case <-first.Events():
+		case <-time.After(10 * time.Second):
+			t.Fatal("events not delivered on the first session")
+		}
+	}
+
+	client.Disconnect()
+	client.Emit(fleet.Event{RunnerID: "r2", Kind: fleet.EvExited, ExitCode: 3})
+
+	second := e.reg.next(t)
+
+	var got []string
+
+	for range 3 {
+		select {
+		case ev := <-second.Events():
+			got = append(got, ev.RunnerID+":"+string(ev.Kind))
+		case <-time.After(10 * time.Second):
+			t.Fatalf("got %v", got)
+		}
+	}
+
+	if strings.Join(got, ",") != "r1:exited,r1:cleaned,r2:exited" {
+		t.Fatalf("recent events must be replayed before the buffered ones, in order: %v", got)
+	}
+}

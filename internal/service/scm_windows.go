@@ -31,7 +31,7 @@ func scmInstall(_ context.Context, sp Spec) error {
 	if err != nil {
 		return err
 	}
-	defer m.Disconnect()
+	defer func() { _ = m.Disconnect() }()
 
 	cfg := mgr.Config{
 		DisplayName: sp.DisplayName, Description: sp.Description, StartType: mgr.StartAutomatic,
@@ -104,7 +104,7 @@ func scmDelete(_ context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	defer m.Disconnect()
+	defer func() { _ = m.Disconnect() }()
 	defer s.Close()
 
 	return s.Delete()
@@ -115,7 +115,7 @@ func scmControl(ctx context.Context, name string, op Op) error {
 	if err != nil {
 		return err
 	}
-	defer m.Disconnect()
+	defer func() { _ = m.Disconnect() }()
 	defer s.Close()
 
 	switch op {
@@ -160,7 +160,7 @@ func scmStatus(_ context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{State: StateUnknown}, err
 	}
-	defer m.Disconnect()
+	defer func() { _ = m.Disconnect() }()
 
 	s, err := m.OpenService(name)
 	if err != nil {
@@ -232,17 +232,23 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				status <- c.CurrentStatus
 			case svc.Stop, svc.Shutdown:
 				// Runner shutdown has its own grace period; give the SCM a wait hint.
-				status <- svc.Status{State: svc.StopPending, WaitHint: uint32((3 * time.Minute).Milliseconds())}
+				status <- svc.Status{State: svc.StopPending, WaitHint: stopWaitHintMs}
 
 				cancel()
 
-				<-done
+				if err := <-done; err != nil {
+					return true, 1 // as when the run ends on its own with an error
+				}
 
 				return false, 0
 			}
 		}
 	}
 }
+
+// stopWaitHintMs is the stop wait hint given to the SCM (3 minutes): runner
+// shutdown has its own grace period.
+const stopWaitHintMs uint32 = 3 * 60 * 1000
 
 // RunWindowsService runs fn under the SCM until the service is stopped.
 func RunWindowsService(name string, fn func(context.Context) error) error {

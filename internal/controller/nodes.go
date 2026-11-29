@@ -141,8 +141,10 @@ func (c *Controller) onEvent(ctx context.Context, ns *nodeState, ev fleet.Event)
 	if rs == nil || rs.inst.NodeID != ns.info.ID {
 		c.mu.Unlock()
 
-		if ev.Kind != fleet.EvCleaned && ev.Kind != fleet.EvCleanupFail {
-			// A runner we do not track is running on the node: orphan.
+		if alive(ev.Kind) {
+			// A runner we do not track is running on the node: orphan. Terminal
+			// events (also replayed after a reconnect) describe runners that
+			// are already gone and need no stop.
 			c.log.Warn("event for unknown runner; stopping orphan", "runner", ev.RunnerID, "node", ns.info.ID, "kind", ev.Kind)
 			c.sendStop(ctx, stop{node: ns, runnerID: ev.RunnerID})
 		}
@@ -207,6 +209,10 @@ func (c *Controller) onEvent(ctx context.Context, ns *nodeState, ev fleet.Event)
 
 // onExitedLocked records how a runner process ended. Callers hold c.mu.
 func (c *Controller) onExitedLocked(rs *runnerState, ev fleet.Event, now time.Time) {
+	if rs.exited {
+		return // a replayed event (agents resend recent events after reconnecting)
+	}
+
 	inst := rs.inst
 	rs.exited, rs.exitedAt = true, now
 
@@ -478,4 +484,15 @@ func (c *Controller) Drain(ctx context.Context, nodeID string, v bool) error {
 	c.reconcileAll(ctx)
 
 	return nil
+}
+
+// alive reports whether an event kind describes a runner that still exists on
+// the node (as opposed to one that exited, failed to start or was cleaned).
+func alive(k fleet.EventKind) bool {
+	switch k {
+	case fleet.EvPreparing, fleet.EvStarted, fleet.EvReady, fleet.EvRunning:
+		return true
+	}
+
+	return false
 }
