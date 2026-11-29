@@ -154,6 +154,68 @@ baremetal service install --system        # or per-user (default); see installat
 > real mutual-TLS gRPC. Two **physical** machines over a real network are **unverified** until you run scenario 8 in
 > [testing.md](testing.md).
 
+## Several organizations on the same machines
+
+One fleet can run the CI of several GitHub organizations. Each pool registers a scale set in every organization
+(same name, so the same `runs-on:` everywhere) and the machines' capacity is shared fairly between them. See
+[`targets`](configuration.md#targets---several-organizations-or-repositories-on-the-same-machines).
+
+Example: an HP ProDesk (Linux) as controller and node, plus a Mac mini as a second node, serving `org-a`, `org-b`
+and `org-c`.
+
+**1. On the ProDesk, set up the first organization, then add the others:**
+
+```sh
+curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- init --github https://github.com/org-a
+baremetal init --add --github https://github.com/org-b                           # reuses the token if it can manage org-b
+baremetal init --add --github https://github.com/org-c --token-file ~/org-c-token  # or a token of its own
+```
+
+A classic token with `admin:org` on every organization is enough on its own; fine-grained tokens are per
+organization (see [github-authentication.md](github-authentication.md#several-organizations)).
+
+**2. Turn the ProDesk into a controller that also runs jobs, and add a macOS pool.** In its `config.yaml`:
+
+```yaml
+mode: controller
+controller:
+  listen: 0.0.0.0:7443        # reachable by the Mac mini. Only on a trusted network; firewall the port.
+  local_agent: true           # the ProDesk keeps running jobs (also when started by the OS service)
+targets:                      # written by init --add
+  - { name: org-a, url: https://github.com/org-a }
+  - { name: org-b, url: https://github.com/org-b }
+  - { name: org-c, url: https://github.com/org-c, auth: { token_file: /home/ci/org-c-token } }
+pools:
+  - name: baremetal-linux     # written by init: runs on the ProDesk, for every organization
+    # ...
+  - name: baremetal-macos     # runs on the Mac mini, for every organization (add `targets: [org-a]` to restrict)
+    os: darwin
+    arch: arm64
+    executor: native
+    runner: { cpu: "8", memory: 10GiB, disk: 60GiB }
+    max_runners: 1
+```
+
+Then `baremetal config validate && baremetal service restart`.
+
+**3. Join the Mac mini** (no GitHub credentials, no inbound port):
+
+```sh
+# on the ProDesk
+baremetal nodes invite --name-hint mac-mini
+
+# on the Mac mini
+curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- join --token <token>
+baremetal service install
+```
+
+`baremetal status` lists one line per pool and organization (`org-a/baremetal-linux`, ...). Workflows in any of
+the organizations use `runs-on: baremetal-linux` or `runs-on: baremetal-macos`.
+
+> Several organizations are covered by automated tests (a controller serving two fake GitHub organizations with the
+> real scale set SDK, shared capacity, fairness, deregistration from the right organization). Real GitHub
+> organizations are **unverified**.
+
 ## Next
 
 * [installation.md](installation.md) - services, what the installers change, uninstall

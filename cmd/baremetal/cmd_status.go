@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,12 +127,24 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 	fmt.Fprintf(w, "Baremetal controller: %s\n", state)
 
 	if st == nil {
-		fmt.Fprintf(w, "GitHub target:        %s\n\nNo status published yet. Start it with `baremetal run` or your OS service.\n", cfg.GitHub.URL)
+		fmt.Fprintf(w, "GitHub target:        %s\n\nNo status published yet. Start it with `baremetal run` or your OS service.\n", configTargets(cfg))
 
 		return nil
 	}
 
-	fmt.Fprintf(w, "Version:              %s\nGitHub target:        %s\n", st.Version, st.GitHubURL)
+	target := st.GitHubURL
+	if target == "" && len(st.Pools) > 0 {
+		urls := []string{}
+		for _, p := range st.Pools {
+			if !slices.Contains(urls, p.GitHubURL) {
+				urls = append(urls, p.GitHubURL)
+			}
+		}
+
+		target = strings.Join(urls, ", ")
+	}
+
+	fmt.Fprintf(w, "Version:              %s\nGitHub target:        %s\n", st.Version, target)
 
 	fmt.Fprintln(w, "\nPools")
 
@@ -353,6 +366,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 
 			type row struct {
 				Name       string   `json:"name"`
+				GitHub     string   `json:"github"`
 				RunsOn     string   `json:"runs_on"`
 				Labels     []string `json:"labels"`
 				ScaleSetID int      `json:"scale_set_id,omitempty"`
@@ -368,9 +382,14 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 
 			var rows []row
 
-			for _, p := range cfg.Pools {
-				rows = append(rows, row{p.Name, p.Labels[0], p.Labels, ids[p.Name], p.OS, p.Arch, p.Executor, p.MinIdle, p.MaxRunners,
-					p.Runner.CPU.String(), p.Runner.Memory.String(), p.Runner.Disk.String()})
+			// One row per pool and GitHub target it serves (the controller runs
+			// one scale set for each).
+			for _, t := range cfg.EffectiveTargets() {
+				for _, p := range cfg.PoolsFor(t.Name) {
+					id := config.PoolID(t.Name, p.Name)
+					rows = append(rows, row{id, t.URL, p.Labels[0], p.Labels, ids[id], p.OS, p.Arch, p.Executor, p.MinIdle, p.MaxRunners,
+						p.Runner.CPU.String(), p.Runner.Memory.String(), p.Runner.Disk.String()})
+				}
 			}
 
 			if gf.json {
@@ -378,7 +397,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 			}
 
 			tw := newTable(cmd.OutOrStdout())
-			fmt.Fprintln(tw, "NAME\tRUNS-ON\tSCALE SET\tOS/ARCH\tEXECUTOR\tMIN IDLE\tMAX\tPER-RUNNER CPU/MEM/DISK")
+			fmt.Fprintln(tw, "NAME\tGITHUB\tRUNS-ON\tSCALE SET\tOS/ARCH\tEXECUTOR\tMIN IDLE\tMAX\tPER-RUNNER CPU/MEM/DISK")
 
 			for _, r := range rows {
 				id := "-"
@@ -386,7 +405,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 					id = fmt.Sprint(r.ScaleSetID)
 				}
 
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s/%s\t%s\t%d\t%d\t%s/%s/%s\n", r.Name, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, r.MaxRunners, r.CPU, r.Memory, r.Disk)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s/%s\t%s\t%d\t%d\t%s/%s/%s\n", r.Name, r.GitHub, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, r.MaxRunners, r.CPU, r.Memory, r.Disk)
 			}
 
 			return tw.Flush()
@@ -543,4 +562,14 @@ func tailLog(ctx context.Context, w io.Writer, path string, n int, follow bool) 
 			}
 		}
 	}
+}
+
+// configTargets lists the configured GitHub target URLs.
+func configTargets(cfg *config.Config) string {
+	var urls []string
+	for _, t := range cfg.EffectiveTargets() {
+		urls = append(urls, t.URL)
+	}
+
+	return strings.Join(urls, ", ")
 }

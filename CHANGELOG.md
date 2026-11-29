@@ -10,6 +10,13 @@ No release has been published yet. The tree currently contains:
 
 ### Added
 
+* **Several GitHub targets on one fleet**: a top-level `targets` list lets one controller serve several
+  organizations or repositories with the same pools and machines (one scale set per pool and target, shared
+  per-node reservations, per-target credentials or inherited `github.auth`, `pools[].targets` to restrict a pool).
+  Capacity is shared fairly between the targets of a pool. `baremetal init --add` adds a target to an existing
+  configuration; `status`, `pools list`, `doctor` and `uninstall --delete-scale-sets` handle every target.
+* `controller.local_agent` lets a controller started by the OS service also run jobs (like
+  `baremetal controller --local-agent`).
 * **Single-host autoscaler** (standalone mode): controller and local agent in one process, scale sets created or
   reused idempotently, official scale set SDK (`github.com/actions/scaleset` v0.5.0) behind an internal adapter,
   demand from `statistics.TotalAssignedJobs`, ephemeral JIT runners, several concurrent jobs per machine within

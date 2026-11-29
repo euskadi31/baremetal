@@ -123,31 +123,102 @@ func (c *Config) validateGeneral(v *validator) {
 }
 
 func (c *Config) validateGitHub(v *validator) {
+	if c.MultiTarget() {
+		c.validateTargets(v)
+
+		return
+	}
+
 	if _, err := ParseGitHubURL(c.GitHub.URL); err != nil {
 		v.add("github.url", "%v", err)
 	}
 
-	switch c.GitHub.Auth.Type {
+	validateAuth(v, "github.auth", c.GitHub.Auth)
+}
+
+// validateTargets checks the multi-target form: github.url must be empty (it
+// would be ambiguous), names and URLs are unique, and each target's effective
+// credentials are complete.
+func (c *Config) validateTargets(v *validator) {
+	if c.GitHub.URL != "" {
+		v.add("github.url", "must be empty when targets is used: move %q into the targets list (github.auth and github.runner_group remain the defaults targets inherit)", c.GitHub.URL)
+	}
+
+	names, urls := map[string]int{}, map[string]int{}
+
+	for i, t := range c.Targets {
+		at := fmt.Sprintf("targets[%d]", i)
+
+		target, err := ParseGitHubURL(t.URL)
+		if err != nil {
+			v.add(at+".url", "%v", err)
+		} else if j, dup := urls[strings.ToLower(target.URL)]; dup {
+			v.add(at+".url", "duplicate target %s (also targets[%d])", target.URL, j)
+		} else {
+			urls[strings.ToLower(target.URL)] = i
+		}
+
+		switch {
+		case !poolNameRe.MatchString(t.Name):
+			v.add(at+".name", "%q must match %s (lowercase letters, digits, '.', '_' or '-')", t.Name, poolNameRe)
+		default:
+			if j, dup := names[t.Name]; dup {
+				v.add(at+".name", "duplicate target name %q (also targets[%d])", t.Name, j)
+			}
+
+			names[t.Name] = i
+		}
+
+		validateAuth(v, at+".auth", t.Auth)
+	}
+
+	for i, p := range c.Pools {
+		for _, ref := range p.Targets {
+			if _, ok := names[ref]; !ok {
+				v.add(fmt.Sprintf("pools[%d].targets", i), "unknown target %q; known targets: %s", ref, strings.Join(sortedKeys(names), ", "))
+			}
+		}
+	}
+
+	for name := range names {
+		if len(c.PoolsFor(name)) == 0 {
+			v.add("targets", "target %q is served by no pool; add it to a pool's targets (or leave pools[].targets empty to serve every target)", name)
+		}
+	}
+}
+
+func validateAuth(v *validator, at string, a AuthConfig) {
+	switch a.Type {
 	case "pat":
-		if c.GitHub.Auth.TokenFile == "" && c.GitHub.Auth.TokenEnv == "" {
-			v.add("github.auth", "pat auth needs token_file or token_env")
+		if a.TokenFile == "" && a.TokenEnv == "" {
+			v.add(at, "pat auth needs token_file or token_env")
 		}
 	case "app":
-		app := c.GitHub.Auth.App
-		if app.ClientID == "" {
-			v.add("github.auth.app.client_id", "required for app auth")
+		if a.App.ClientID == "" {
+			v.add(at+".app.client_id", "required for app auth")
 		}
 
-		if app.InstallationID <= 0 {
-			v.add("github.auth.app.installation_id", "required for app auth")
+		if a.App.InstallationID <= 0 {
+			v.add(at+".app.installation_id", "required for app auth")
 		}
 
-		if app.PrivateKeyFile == "" {
-			v.add("github.auth.app.private_key_file", "required for app auth")
+		if a.App.PrivateKeyFile == "" {
+			v.add(at+".app.private_key_file", "required for app auth")
 		}
 	default:
-		v.add("github.auth.type", "must be pat or app (got %q)", c.GitHub.Auth.Type)
+		v.add(at+".type", "must be pat or app (got %q)", a.Type)
 	}
+}
+
+func sortedKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 var (
@@ -226,6 +297,10 @@ func (c *Config) validatePools(v *validator) {
 		}
 
 		seen[p.Name] = i
+
+		if len(p.Targets) > 0 && !c.MultiTarget() {
+			v.add(at+".targets", "only valid with the top-level targets list; with a single github.url every pool serves that target")
+		}
 
 		validatePool(v, at, p, c.Executors)
 	}

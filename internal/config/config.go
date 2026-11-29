@@ -32,6 +32,7 @@ type Config struct {
 	DataDir       string              `yaml:"data_dir"`
 	Log           LogConfig           `yaml:"log"`
 	GitHub        GitHubConfig        `yaml:"github"`
+	Targets       []TargetConfig      `yaml:"targets,omitempty"`
 	Controller    ControllerConfig    `yaml:"controller"`
 	Agent         AgentConfig         `yaml:"agent"`
 	Node          NodeConfig          `yaml:"node"`
@@ -51,12 +52,32 @@ type LogConfig struct {
 
 // GitHubConfig identifies the GitHub target and credentials. Only the
 // controller (and standalone mode) ever reads these.
+//
+// With a single target, URL names it. With several (see Config.Targets), URL
+// stays empty and RunnerGroup/Auth are the defaults every target inherits.
 type GitHubConfig struct {
 	// URL is https://github.com/<owner>/<repo> (repository scope) or
 	// https://github.com/<org> (organization scope).
 	URL         string     `yaml:"url"`
 	RunnerGroup string     `yaml:"runner_group"`
 	Auth        AuthConfig `yaml:"auth"`
+}
+
+// TargetConfig is one GitHub registration target (an organization or a
+// repository) served by the same controller and fleet. Every pool registers one
+// scale set per target it serves, and all of them share the nodes' resources.
+type TargetConfig struct {
+	// Name identifies the target in pool references, status and pool IDs
+	// ("<name>/<pool>"). Default: derived from the URL (owner, or owner-repo).
+	Name string `yaml:"name"`
+	// URL is https://github.com/<org> or https://github.com/<owner>/<repo>.
+	URL string `yaml:"url"`
+	// RunnerGroup defaults to github.runner_group.
+	RunnerGroup string `yaml:"runner_group"`
+	// Auth defaults to github.auth when left empty (e.g. one classic token that
+	// administers every organization). Fine-grained tokens and GitHub App
+	// installations are per organization, so they usually need their own.
+	Auth AuthConfig `yaml:"auth"`
 }
 
 // AuthConfig selects how the controller authenticates. Secret values never
@@ -81,6 +102,10 @@ type ControllerConfig struct {
 	Listen string `yaml:"listen"`
 	// Advertise is the address agents should dial, when different from Listen.
 	Advertise string `yaml:"advertise"`
+	// LocalAgent also runs an agent on the controller's machine, so it runs
+	// jobs too (what `baremetal controller --local-agent` does). It lets the
+	// OS service, which runs `baremetal run`, start a combined node.
+	LocalAgent bool `yaml:"local_agent"`
 }
 
 // AgentConfig configures a remote agent.
@@ -118,6 +143,9 @@ type Pool struct {
 	Nodes []string `yaml:"nodes"`
 	// NodeSelector requires matching node labels.
 	NodeSelector map[string]string `yaml:"node_selector"`
+	// Targets restricts the pool to the named entries of the top-level targets
+	// list. Empty means every target. Only valid when targets is used.
+	Targets []string `yaml:"targets,omitempty"`
 	// Image is the OCI image for the container executor.
 	Image string `yaml:"image"`
 }

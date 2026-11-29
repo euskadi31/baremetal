@@ -92,6 +92,10 @@ func (c *Config) ApplyDefaults() {
 		c.GitHub.Auth.TokenFile = filepath.Join(c.DataDir, "secrets", "github-token")
 	}
 
+	for i := range c.Targets {
+		c.Targets[i].applyDefaults(c)
+	}
+
 	if c.Controller.Listen == "" {
 		c.Controller.Listen = DefaultControllerListen
 	}
@@ -160,6 +164,39 @@ func (c *Config) ApplyDefaults() {
 			p.Image = c.Executors.Container.Image
 		}
 	}
+}
+
+// applyDefaults fills a target from the github block: a missing name is
+// derived from the URL, and an empty auth block inherits github.auth. A target
+// with its own token-based auth but no token location gets a private token
+// file of its own, never the shared one.
+func (t *TargetConfig) applyDefaults(c *Config) {
+	if t.Name == "" {
+		t.Name = DeriveTargetName(t.URL)
+	}
+
+	if t.RunnerGroup == "" {
+		t.RunnerGroup = c.GitHub.RunnerGroup
+	}
+
+	if t.Auth == (AuthConfig{}) {
+		t.Auth = c.GitHub.Auth
+
+		return
+	}
+
+	if t.Auth.Type == "" {
+		t.Auth.Type = "pat"
+	}
+
+	if t.Auth.Type == "pat" && t.Auth.TokenFile == "" && t.Auth.TokenEnv == "" && t.Name != "" {
+		t.Auth.TokenFile = TargetTokenFile(c.DataDir, t.Name)
+	}
+}
+
+// TargetTokenFile is the default private token file of a named target.
+func TargetTokenFile(dataDir, target string) string {
+	return filepath.Join(dataDir, "secrets", "github-token-"+target)
 }
 
 // EffectiveReserve resolves zero ("automatic") reserve fields against the

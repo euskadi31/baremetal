@@ -80,23 +80,18 @@ func RunController(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 		return err
 	}
 
-	gh, err := GitHubClient(cfg, bi, log, red)
+	targets, err := GitHubTargets(cfg, bi, log, red)
 	if err != nil {
 		return err
 	}
 
-	if err := PublicRepoGuard(ctx, cfg, PATVisibility(cfg), log); err != nil {
+	if err := guardPublicRepos(ctx, cfg, log); err != nil {
 		return err
 	}
 
-	cc, err := controllerConfig(cfg, bi)
-	if err != nil {
-		return err
-	}
+	deps := ControllerDeps{Config: controllerConfig(cfg, bi, targets)}
 
-	deps := ControllerDeps{Config: cc, GitHub: controller.FromClient(gh)}
-
-	if opts.LocalAgent {
+	if opts.LocalAgent || cfg.Controller.LocalAgent {
 		acfg, err := AgentConfig(cfg, bi, log.With("component", "agent"))
 		if err != nil {
 			return err
@@ -112,6 +107,7 @@ func RunController(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 // fake GitHub and a fake-runner agent configuration).
 type ControllerDeps struct {
 	Config controller.Config
+	// GitHub serves Config.Target/Config.Pools; unused when Config.Targets is set.
 	GitHub controller.GitHub
 	// LocalAgent, when set, runs an in-process agent with this configuration.
 	LocalAgent *agent.Config
@@ -186,8 +182,8 @@ func RunControllerCore(ctx context.Context, cfg *config.Config, deps ControllerD
 		ag, pipe = a, p
 	}
 
-	log.Info("baremetal controller started", "version", deps.Config.Version, "github", deps.Config.Target.URL,
-		"pools", len(deps.Config.Pools), "agents_listen", lis.Addr().String(), "ca_fingerprint", ca.Fingerprint(),
+	log.Info("baremetal controller started", "version", deps.Config.Version, "github", targetURLs(deps.Config.Targets),
+		"agents_listen", lis.Addr().String(), "ca_fingerprint", ca.Fingerprint(),
 		"local_agent", ag != nil, "os", runtime.GOOS, "arch", runtime.GOARCH)
 
 	if cfg.Observability.MetricsListen != "" {

@@ -606,13 +606,18 @@ func TestInitExistingConfigHandling(t *testing.T) {
 		}
 	})
 
-	t.Run("interactive confirmation replaces", func(t *testing.T) {
+	t.Run("interactive: declining to add, then confirming, replaces", func(t *testing.T) {
 		third := o
 		third.GitHubURL, third.Yes = "https://github.com/o/third", false
-		r.prompt.confirms = map[string]bool{"already configures": true}
+		r.prompt.confirms = map[string]bool{"another target": false, "Replace the configuration": true}
 
 		if _, err := RunInit(context.Background(), r.deps(), third); err != nil {
 			t.Fatal(err)
+		}
+
+		cfg, err := config.Load(cfgPath)
+		if err != nil || cfg.MultiTarget() || cfg.GitHub.URL != "https://github.com/o/third" {
+			t.Fatalf("not replaced: %+v %v", cfg, err)
 		}
 	})
 

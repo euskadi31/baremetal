@@ -16,17 +16,23 @@ const StatusMetaKey = "status"
 
 // Status is a point-in-time view of the controller.
 type Status struct {
-	Version   string       `json:"version"`
-	StartedAt time.Time    `json:"started_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Version   string    `json:"version"`
+	StartedAt time.Time `json:"started_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// GitHubURL is the target when there is exactly one; see PoolStatus for
+	// the target of each pool.
 	GitHubURL string       `json:"github_url"`
+	Targets   []string     `json:"targets,omitempty"`
 	Pools     []PoolStatus `json:"pools"`
 	Nodes     []NodeStatus `json:"nodes"`
 }
 
 // PoolStatus summarizes one pool.
 type PoolStatus struct {
+	// Name is the pool ID: the pool name, or "<target>/<pool>" with several targets.
 	Name            string `json:"name"`
+	Target          string `json:"target,omitempty"`
+	GitHubURL       string `json:"github_url,omitempty"`
 	ScaleSetID      int    `json:"scale_set_id"`
 	RunsOn          string `json:"runs_on"`
 	GitHubConnected bool   `json:"github_connected"`
@@ -59,11 +65,28 @@ func (c *Controller) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	st := Status{Version: c.cfg.Version, StartedAt: c.started, UpdatedAt: c.clock.Now(), GitHubURL: c.cfg.Target.URL}
+	st := Status{Version: c.cfg.Version, StartedAt: c.started, UpdatedAt: c.clock.Now()}
+
+	urls := map[string]bool{}
+
+	for _, t := range c.cfg.Targets {
+		urls[t.Target.URL] = true
+
+		if t.Name != "" {
+			st.Targets = append(st.Targets, t.Name)
+		}
+	}
+
+	if len(urls) == 1 {
+		st.GitHubURL = c.cfg.Targets[0].Target.URL
+	}
+
+	sort.Strings(st.Targets)
 
 	for _, p := range c.pools {
 		ps := PoolStatus{
-			Name: p.cfg.Name, ScaleSetID: p.scaleSetID, RunsOn: p.cfg.Labels[0], GitHubConnected: p.ghConnected, GitHubError: p.ghLastErr,
+			Name: p.cfg.Name, Target: p.targetName, GitHubURL: p.target.URL,
+			ScaleSetID: p.scaleSetID, RunsOn: p.cfg.Labels[0], GitHubConnected: p.ghConnected, GitHubError: p.ghLastErr,
 			AssignedJobs: p.stats.TotalAssignedJobs, Desired: p.desired, Max: p.cfg.MaxRunners,
 		}
 

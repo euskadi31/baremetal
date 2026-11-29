@@ -106,6 +106,22 @@ github:
   repository access; on a non-isolated executor any allowed repository can run code on your
   machines (including public ones).
 
+## Several organizations
+
+With [`targets`](configuration.md#targets---several-organizations-or-repositories-on-the-same-machines), one
+controller registers runners in several organizations. Each target uses its own credentials or inherits
+`github.auth`:
+
+| Credentials | One for all organizations? |
+|---|---|
+| Classic PAT with `admin:org` | Yes, if its owner administers every organization: leave the targets' `auth` empty. |
+| Fine-grained PAT | No: a fine-grained token has a single resource owner. One token per organization (`init --add --token-file`). |
+| GitHub App | One App can be installed on every organization, but each installation has its own ID: give each target an `auth` block with that organization's `installation_id` (same `client_id` and key). |
+
+`baremetal init --add --github https://github.com/ORG` first tries the default token, and stops with a clear
+message if GitHub rejects it for that organization. Tokens it stores for an additional target go to their own
+file (`secrets/github-token-<name>`), never over the shared one. `baremetal doctor` checks every target.
+
 ## Public repositories
 
 `init` checks the repository's visibility (PAT only; with GitHub App auth it cannot and warns

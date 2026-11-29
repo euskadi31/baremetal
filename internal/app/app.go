@@ -158,17 +158,65 @@ func AgentConfig(cfg *config.Config, bi BuildInfo, log *slog.Logger) (agent.Conf
 	}, nil
 }
 
-// controllerConfig derives the controller configuration.
-func controllerConfig(cfg *config.Config, bi BuildInfo) (controller.Config, error) {
-	target, err := config.ParseGitHubURL(cfg.GitHub.URL)
-	if err != nil {
-		return controller.Config{}, err
+// controllerConfig derives the controller configuration for the given targets
+// (see GitHubTargets).
+func controllerConfig(cfg *config.Config, bi BuildInfo, targets []controller.Target) controller.Config {
+	return controller.Config{
+		Targets: targets, Runner: cfg.Runner, Version: bi.Version, Strategy: scheduler.LeastLoaded,
+		StartTimeout: cfg.Runner.RegistrationTimeout.Std(),
+	}
+}
+
+// GitHubTargets builds one controller target, with its own authenticated
+// client, for every GitHub target in cfg. A single-target configuration yields
+// one unnamed target, so its pool IDs (and persisted state) are unchanged.
+func GitHubTargets(cfg *config.Config, bi BuildInfo, log *slog.Logger, red *observability.Redactor) ([]controller.Target, error) {
+	var out []controller.Target
+
+	for _, t := range cfg.EffectiveTargets() {
+		tcfg := cfg.ForTarget(t)
+
+		target, err := config.ParseGitHubURL(tcfg.GitHub.URL)
+		if err != nil {
+			return nil, err
+		}
+
+		gh, err := GitHubClient(tcfg, bi, log.With("github", target.URL), red)
+		if err != nil {
+			if t.Name != "" {
+				return nil, fmt.Errorf("target %q: %w", t.Name, err)
+			}
+
+			return nil, err
+		}
+
+		out = append(out, controller.Target{Name: t.Name, Target: target, GitHub: controller.FromClient(gh), Pools: tcfg.Pools})
 	}
 
-	return controller.Config{
-		Target: target, Pools: cfg.Pools, Runner: cfg.Runner, Version: bi.Version, Strategy: scheduler.LeastLoaded,
-		StartTimeout: cfg.Runner.RegistrationTimeout.Std(),
-	}, nil
+	return out, nil
+}
+
+// guardPublicRepos applies PublicRepoGuard to every target, with the pools
+// that actually serve it.
+func guardPublicRepos(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	for _, t := range cfg.EffectiveTargets() {
+		tcfg := cfg.ForTarget(t)
+		if err := PublicRepoGuard(ctx, tcfg, PATVisibility(tcfg), log); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// targetURLs lists the GitHub URLs a controller serves, for logs.
+func targetURLs(targets []controller.Target) []string {
+	out := make([]string, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, t.Target.URL)
+	}
+
+	return out
 }
 
 // RunStandalone runs the controller and a local agent in one process until ctx
@@ -183,7 +231,7 @@ func RunStandalone(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 		return err
 	}
 
-	gh, err := GitHubClient(cfg, bi, log, red)
+	targets, err := GitHubTargets(cfg, bi, log, red)
 	if err != nil {
 		return err
 	}
@@ -194,12 +242,7 @@ func RunStandalone(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 
 	// Fail closed before registering anything if a public repository would run
 	// untrusted code on a non-isolated executor.
-	if err := PublicRepoGuard(ctx, cfg, PATVisibility(cfg), log); err != nil {
-		return err
-	}
-
-	cc, err := controllerConfig(cfg, bi)
-	if err != nil {
+	if err := guardPublicRepos(ctx, cfg, log); err != nil {
 		return err
 	}
 
@@ -208,7 +251,7 @@ func RunStandalone(ctx context.Context, cfg *config.Config, bi BuildInfo, log *s
 		return err
 	}
 
-	return runStandalone(ctx, cfg, cc, acfg, controller.FromClient(gh), log)
+	return runStandalone(ctx, cfg, controllerConfig(cfg, bi, targets), acfg, nil, log)
 }
 
 // runStandalone is the dependency-injected core of standalone mode: it opens
@@ -246,7 +289,7 @@ func runStandalone(ctx context.Context, cfg *config.Config, cc controller.Config
 		return err
 	}
 
-	log.Info("baremetal standalone started", "version", cc.Version, "github", cc.Target.URL, "pools", len(cc.Pools), "os", runtime.GOOS, "arch", runtime.GOARCH)
+	log.Info("baremetal standalone started", "version", cc.Version, "github", targetURLs(cc.Targets), "os", runtime.GOOS, "arch", runtime.GOARCH)
 
 	if cfg.Observability.MetricsListen != "" {
 		go func() {

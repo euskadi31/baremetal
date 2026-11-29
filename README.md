@@ -27,6 +27,7 @@ Website: <https://baremetal.tools> (once DNS is connected) · Repository: <https
 * **Executors**: `native` (Linux/macOS/Windows), `user` (dedicated account), `container` (Linux, Docker/Podman). See the [isolation comparison](docs/executors.md).
 * **Crash-safe**: SQLite state, reconciliation with what nodes actually run, bounded retries, cleanup that is retried and never faked.
 * **Distributed fleet**: remote agents over mutual TLS that dial out (no inbound port on agents), one-time enrollment tokens.
+* **Several organizations, one fleet**: the same machines serve the CI of several organizations (or repositories), with capacity shared fairly between them (`baremetal init --add`).
 * **Boring operations**: `init` wizard, OS services (systemd / launchd / Windows SCM), `status`, `doctor`, `--json` everywhere that lists things.
 
 ## Supported platforms

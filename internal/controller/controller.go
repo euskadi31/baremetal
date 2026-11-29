@@ -52,10 +52,28 @@ type Listener interface {
 	SetMaxRunners(n int)
 }
 
+// Target binds pools to one GitHub registration target and its client. Every
+// pool of every target registers its own scale set, but all of them draw on the
+// same nodes and the same per-node reservation ledgers, so several
+// organizations can share one fleet without oversubscribing it.
+type Target struct {
+	// Name identifies the target; its pools get IDs "<name>/<pool>". The
+	// single unnamed target keeps plain pool names as IDs.
+	Name   string
+	Target config.Target
+	GitHub GitHub
+	Pools  []config.Pool
+}
+
 // Config configures a Controller.
 type Config struct {
-	Target  config.Target
-	Pools   []config.Pool
+	// Target and Pools describe a single target served by the GitHub passed
+	// to New. They are ignored when Targets is set.
+	Target config.Target
+	Pools  []config.Pool
+	// Targets lists several GitHub targets, each with its own client.
+	Targets []Target
+
 	Runner  config.RunnerConfig
 	Version string
 
@@ -126,8 +144,15 @@ func (n *nodeState) healthy(now time.Time, timeout time.Duration) bool {
 	return n.connected && now.Sub(n.lastSeen) <= timeout
 }
 
+// poolState is one pool serving one target. cfg.Name holds the pool ID
+// (config.PoolID); ssName is the configured pool name, which is also the scale
+// set name and is the same for every target the pool serves.
 type poolState struct {
 	cfg        config.Pool
+	ssName     string
+	targetName string
+	target     config.Target
+	gh         GitHub
 	sp         scheduler.Pool
 	scaleSetID int
 	listener   Listener
@@ -163,7 +188,6 @@ type runnerState struct {
 type Controller struct {
 	cfg   Config
 	store *storage.Store
-	gh    GitHub
 	clock resources.Clock
 	log   *slog.Logger
 
@@ -184,11 +208,35 @@ type Controller struct {
 	runCtx context.Context //nolint:containedctx // lifetime of background work started by Run
 }
 
-// New creates a Controller.
+// New creates a Controller. gh serves cfg.Target/cfg.Pools; it is unused when
+// cfg.Targets is set, since each target carries its own client.
 func New(cfg Config, store *storage.Store, gh GitHub, clock resources.Clock, log *slog.Logger) (*Controller, error) {
 	cfg.defaults()
 
-	if len(cfg.Pools) == 0 {
+	if len(cfg.Targets) == 0 {
+		cfg.Targets = []Target{{Target: cfg.Target, GitHub: gh, Pools: cfg.Pools}}
+	}
+
+	pools := map[string]*poolState{}
+
+	for _, t := range cfg.Targets {
+		for _, p := range t.Pools {
+			id := config.PoolID(t.Name, p.Name)
+			if _, dup := pools[id]; dup {
+				return nil, fmt.Errorf("controller: duplicate pool %q", id)
+			}
+
+			if t.GitHub == nil {
+				return nil, fmt.Errorf("controller: pool %q has no GitHub client", id)
+			}
+
+			ss := p.Name
+			p.Name = id
+			pools[id] = &poolState{cfg: p, ssName: ss, targetName: t.Name, target: t.Target, gh: t.GitHub, sp: schedulerPool(p)}
+		}
+	}
+
+	if len(pools) == 0 {
 		return nil, errors.New("controller: at least one pool is required")
 	}
 
@@ -201,13 +249,9 @@ func New(cfg Config, store *storage.Store, gh GitHub, clock resources.Clock, log
 	}
 
 	c := &Controller{
-		cfg: cfg, store: store, gh: gh, clock: clock, log: log,
-		nodes: map[string]*nodeState{}, pools: map[string]*poolState{}, runners: map[string]*runnerState{},
+		cfg: cfg, store: store, clock: clock, log: log,
+		nodes: map[string]*nodeState{}, pools: pools, runners: map[string]*runnerState{},
 		nodeFail: map[string]*failState{}, awaiting: map[string]awaitingJob{}, provSem: make(chan struct{}, cfg.MaxProvisioning), seq: newID,
-	}
-
-	for _, p := range cfg.Pools {
-		c.pools[p.Name] = &poolState{cfg: p, sp: schedulerPool(p)}
 	}
 
 	return c, nil
@@ -276,13 +320,13 @@ func (c *Controller) poolList() []*poolState {
 // registerScaleSets creates or reuses one scale set per pool (idempotent).
 func (c *Controller) registerScaleSets(ctx context.Context) error {
 	for _, p := range c.poolList() {
-		ss, err := c.gh.EnsureScaleSet(ctx, p.cfg.Name, p.cfg.Labels)
+		ss, err := p.gh.EnsureScaleSet(ctx, p.ssName, p.cfg.Labels)
 		if err != nil {
-			return fmt.Errorf("pool %q: %w", p.cfg.Name, err)
+			return fmt.Errorf("pool %q (%s): %w", p.cfg.Name, p.target.URL, err)
 		}
 
 		if err := c.store.PutScaleSet(ctx, storage.ScaleSet{
-			PoolID: p.cfg.Name, ScaleSetID: ss.ID, Name: ss.Name, Labels: ss.Labels, GitHubURL: c.cfg.Target.URL, UpdatedAt: c.clock.Now(),
+			PoolID: p.cfg.Name, ScaleSetID: ss.ID, Name: ss.Name, Labels: ss.Labels, GitHubURL: p.target.URL, UpdatedAt: c.clock.Now(),
 		}); err != nil {
 			return fmt.Errorf("persist scale set: %w", err)
 		}
@@ -291,7 +335,7 @@ func (c *Controller) registerScaleSets(ctx context.Context) error {
 		p.scaleSetID = ss.ID
 		c.mu.Unlock()
 
-		c.log.Info("scale set ready", "pool", p.cfg.Name, "scale_set_id", ss.ID, "labels", ss.Labels)
+		c.log.Info("scale set ready", "pool", p.cfg.Name, "github", p.target.URL, "scale_set_id", ss.ID, "labels", ss.Labels)
 	}
 
 	return nil
@@ -300,7 +344,7 @@ func (c *Controller) registerScaleSets(ctx context.Context) error {
 // listen runs the GitHub message loop for a pool.
 func (c *Controller) listen(ctx context.Context, p *poolState) {
 	c.mu.Lock()
-	l := c.gh.NewListener(github.ListenConfig{
+	l := p.gh.NewListener(github.ListenConfig{
 		ScaleSetID: p.scaleSetID, Owner: ownerName(c.cfg.Version), MaxRunners: 0, Backoff: c.cfg.Backoff,
 		OnState: func(err error) {
 			c.mu.Lock()

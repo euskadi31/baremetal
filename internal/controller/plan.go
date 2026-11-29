@@ -65,9 +65,10 @@ func (c *Controller) onMessage(p *poolState, m github.Message) {
 	}
 }
 
-// reconcilePool plans scale-up/scale-down for a pool and launches the
-// resulting work. Planning and reservation happen atomically under mu;
-// provisioning runs asynchronously outside it.
+// reconcilePool plans scale-up/scale-down for a pool (and the pools that share
+// its definition on other targets) and launches the resulting work. Planning
+// and reservation happen atomically under mu; provisioning runs asynchronously
+// outside it.
 func (c *Controller) reconcilePool(ctx context.Context, p *poolState) {
 	launches, stops, capacity := c.plan(p)
 
@@ -84,23 +85,116 @@ func (c *Controller) reconcilePool(ctx context.Context, p *poolState) {
 		c.sendStop(ctx, s)
 	}
 
-	c.mu.Lock()
-	l := p.listener
-	c.mu.Unlock()
+	for _, pc := range capacity {
+		c.mu.Lock()
+		l := pc.pool.listener
+		c.mu.Unlock()
 
-	if l != nil {
-		l.SetMaxRunners(capacity)
+		if l != nil {
+			l.SetMaxRunners(pc.max)
+		}
 	}
 }
 
-// plan computes decisions and performs all reservations. It does no I/O
-// other than local SQLite writes.
-func (c *Controller) plan(p *poolState) ([]launch, []stop, int) {
+// poolCapacity is the runner count a pool advertises to GitHub.
+type poolCapacity struct {
+	pool *poolState
+	max  int
+}
+
+// poolDemand is one pool's planning input: its active runners and how many
+// more it wants.
+type poolDemand struct {
+	p       *poolState
+	current int
+	up      int
+}
+
+// plan computes decisions for p and its siblings (the same pool serving other
+// targets) and performs all reservations. Siblings compete for exactly the same
+// nodes, so free capacity is handed out one runner at a time to the sibling
+// with the fewest active runners: one organization's burst cannot starve the
+// others, and capacity freed by a finished job goes to whoever has least. With
+// a single target a pool has no siblings and this is plain per-pool planning.
+// It does no I/O other than local SQLite writes.
+func (c *Controller) plan(p *poolState) ([]launch, []stop, []poolCapacity) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	now := c.clock.Now()
 
+	var (
+		launches []launch
+		stops    []stop
+		demands  []*poolDemand
+	)
+
+	for _, g := range c.siblingsLocked(p) {
+		d, s := c.demandLocked(g, now)
+		demands = append(demands, d)
+		stops = append(stops, s...)
+	}
+
+	for {
+		var next *poolDemand
+
+		for _, d := range demands {
+			if d.up > 0 && (next == nil || d.current < next.current) {
+				next = d
+			}
+		}
+
+		if next == nil {
+			break
+		}
+
+		nodeID, ok := scheduler.Place(c.views(next.p, now), c.poolForPlacement(next.p), c.cfg.Strategy)
+		if !ok {
+			next.up = 0 // nothing fits for this pool right now; reconciliation retries
+
+			continue
+		}
+
+		l, ok := c.reserve(next.p, c.nodes[nodeID], now)
+		if !ok {
+			next.up = 0
+
+			continue
+		}
+
+		launches = append(launches, l)
+		next.current++
+		next.up--
+	}
+
+	capacity := make([]poolCapacity, 0, len(demands))
+	for _, d := range demands {
+		capacity = append(capacity, poolCapacity{pool: d.p, max: scheduler.Capacity(c.views(d.p, now), c.poolForPlacement(d.p), d.current, c.cfg.Strategy)})
+	}
+
+	return launches, stops, capacity
+}
+
+// siblingsLocked returns p and the pools built from the same pool definition
+// for other targets, ordered by ID. Callers must hold c.mu.
+func (c *Controller) siblingsLocked(p *poolState) []*poolState {
+	out := []*poolState{p}
+
+	for _, o := range c.pools {
+		if o != p && o.ssName == p.ssName {
+			out = append(out, o)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].cfg.Name < out[j].cfg.Name })
+
+	return out
+}
+
+// demandLocked derives p's desired runner count from GitHub's statistics and
+// decides scale-down. Scale-up is only computed (d.up): plan places it, so that
+// siblings share free capacity fairly. Callers must hold c.mu.
+func (c *Controller) demandLocked(p *poolState, now time.Time) (*poolDemand, []stop) {
 	current, pending := 0, 0
 
 	var runners []scheduler.Runner
@@ -137,45 +231,36 @@ func (c *Controller) plan(p *poolState) ([]launch, []stop, int) {
 		}
 	}
 
-	var launches []launch
+	d := &poolDemand{p: p, current: current}
+
+	if !p.haveStats {
+		return d, nil
+	}
+
+	assigned := max(p.stats.TotalAssignedJobs-pending, 0)
+	p.desired = scheduler.Desired(p.sp, assigned)
+
+	d.up = scheduler.ScaleUp(p.sp, assigned, current)
+	if now.Before(p.ghFail.until) {
+		d.up = 0 // GitHub provisioning is backing off
+	}
 
 	var stops []stop
 
-	if p.haveStats {
-		assigned := max(p.stats.TotalAssignedJobs-pending, 0)
-		p.desired = scheduler.Desired(p.sp, assigned)
-
-		up := scheduler.ScaleUp(p.sp, assigned, current)
-		if now.Before(p.ghFail.until) {
-			up = 0 // GitHub provisioning is backing off
+	for _, id := range scheduler.ScaleDown(p.sp, assigned, runners) {
+		rs := c.runners[id]
+		if rs == nil || !rs.inst.SafeToRemoveIdle(now, c.cfg.Runner.IdleGrace.Std()) {
+			continue
 		}
 
-		if up > 0 {
-			for _, pl := range scheduler.Plan(c.views(p, now), c.poolForPlacement(p), up, c.cfg.Strategy) {
-				if l, ok := c.reserve(p, c.nodes[pl.NodeID], now); ok {
-					launches = append(launches, l)
-					current++
-				}
-			}
-		}
-
-		for _, id := range scheduler.ScaleDown(p.sp, assigned, runners) {
-			rs := c.runners[id]
-			if rs == nil || !rs.inst.SafeToRemoveIdle(now, c.cfg.Runner.IdleGrace.Std()) {
-				continue
-			}
-
-			if err := c.advance(rs.inst, runner.Stopping, "scale down: idle"); err == nil {
-				c.persist(rs.inst)
-				stops = append(stops, stop{node: c.nodes[rs.inst.NodeID], runnerID: id})
-				current--
-			}
+		if err := c.advance(rs.inst, runner.Stopping, "scale down: idle"); err == nil {
+			c.persist(rs.inst)
+			stops = append(stops, stop{node: c.nodes[rs.inst.NodeID], runnerID: id})
+			d.current--
 		}
 	}
 
-	capacity := scheduler.Capacity(c.views(p, now), c.poolForPlacement(p), current, c.cfg.Strategy)
-
-	return launches, stops, capacity
+	return d, stops
 }
 
 // poolForPlacement resolves the pool's node-name allow list to node IDs. A
@@ -295,7 +380,7 @@ func (c *Controller) provision(ctx context.Context, l launch) {
 
 	inst := l.rs.inst
 
-	jit, err := c.gh.NewJIT(ctx, l.pool.scaleSetID, inst.RunnerName)
+	jit, err := l.pool.gh.NewJIT(ctx, l.pool.scaleSetID, inst.RunnerName)
 	if err != nil {
 		c.failProvision(l, fmt.Errorf("generate jit config: %w", err), 0, false)
 
@@ -324,7 +409,7 @@ func (c *Controller) provision(ctx context.Context, l launch) {
 		c.mu.Unlock()
 		c.log.Warn("start accepted after reservation expired; stopping runner", "runner", inst.ID)
 		c.sendStop(ctx, stop{node: l.node, runnerID: inst.ID})
-		c.deregister(jit.RunnerID)
+		c.deregister(ghRunner{pool: l.pool.cfg.Name, id: jit.RunnerID})
 
 		return
 	}
@@ -373,7 +458,7 @@ func (c *Controller) failProvision(l launch, cause error, githubRunnerID int64, 
 	c.log.Warn("provisioning failed", "runner", inst.ID, "pool", l.pool.cfg.Name, "node", l.node.info.Name, "error", cause)
 
 	if githubRunnerID != 0 {
-		ghID = githubRunnerID
+		ghID.id = githubRunnerID
 	}
 
 	c.deregister(ghID)
@@ -424,11 +509,28 @@ func (c *Controller) sendStop(ctx context.Context, s stop) {
 	}
 }
 
+// ghRunner identifies a runner registration on the GitHub target of its pool.
+type ghRunner struct {
+	pool string
+	id   int64
+}
+
 // deregister removes a runner registration from GitHub (idempotent).
 // Registrations of ephemeral runners normally disappear on their own; this
-// reconciles stale ones left by crashes or failed starts.
-func (c *Controller) deregister(id int64) {
-	if id == 0 {
+// reconciles stale ones left by crashes or failed starts. The registration
+// lives on the pool's target, so a runner whose pool is no longer configured
+// (the configuration changed across a restart) is left for GitHub to expire.
+func (c *Controller) deregister(r ghRunner) {
+	if r.id == 0 {
+		return
+	}
+
+	// c.pools is fixed after New, so it can be read without c.mu.
+	p := c.pools[r.pool]
+	if p == nil {
+		c.log.Warn("cannot remove runner registration: its pool is no longer configured; GitHub removes ephemeral runners on its own",
+			"github_runner_id", r.id, "pool", r.pool)
+
 		return
 	}
 
@@ -440,8 +542,8 @@ func (c *Controller) deregister(id int64) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.baseCtx()), 30*time.Second)
 		defer cancel()
 
-		if err := c.gh.RemoveRunner(ctx, id); err != nil {
-			c.log.Warn("remove runner registration", "github_runner_id", id, "error", err)
+		if err := p.gh.RemoveRunner(ctx, r.id); err != nil {
+			c.log.Warn("remove runner registration", "github_runner_id", r.id, "pool", r.pool, "github", p.target.URL, "error", err)
 		}
 	}()
 }

@@ -81,12 +81,55 @@ Logs are written to stderr and (with `baremetal run --log-file`, the default) to
 | `auth.app.installation_id` | - | Required for `type: app`. |
 | `auth.app.private_key_file` | - | PEM file, mode `0600`. Required for `type: app`. |
 
+With several targets (below), leave `github.url` empty: `github.runner_group` and `github.auth` then become the
+defaults that every target inherits.
+
+### `targets[]` - several organizations (or repositories) on the same machines
+
+One controller can serve several GitHub targets with the same pools and the same machines. Every pool registers
+**one scale set per target** (same name, so the same `runs-on:` label in every organization), and all of them draw
+on the same per-node resource reservations: the fleet is shared, never oversubscribed.
+
+| Key | Default | Notes |
+|---|---|---|
+| `name` | derived from the URL | Lowercase owner (`org-a`), or `owner-repo` for a repository. Used in `pools[].targets`, in status and in pool IDs (`org-a/linux`). |
+| `url` | required | `https://github.com/<org>` or `https://github.com/<owner>/<repo>`; unique. |
+| `runner_group` | `github.runner_group` | Runner group in that organization. |
+| `auth` | `github.auth` | Leave empty to share the default credentials, for example one classic token with `admin:org` on every organization. Fine-grained tokens and GitHub App installations belong to one organization, so they need their own `auth` block. A `type: pat` block without `token_file`/`token_env` gets its own file, `<data_dir>/secrets/github-token-<name>`. |
+
+```yaml
+github:
+  auth: { token_file: /var/lib/baremetal/secrets/github-token }   # default credentials
+targets:
+  - url: https://github.com/org-a                                   # inherits github.auth
+  - url: https://github.com/org-b
+  - url: https://github.com/org-c
+    auth: { token_file: /var/lib/baremetal/secrets/org-c-token }    # fine-grained token for org-c only
+pools:
+  - name: baremetal-linux          # serves org-a, org-b and org-c
+    # ...
+  - name: baremetal-macos
+    targets: [org-a]               # only org-a gets macOS runners
+    # ...
+```
+
+**Sharing is fair.** When the organizations want more runners than the fleet can host, free capacity goes one
+runner at a time to the organization with the fewest active runners of that pool, and a slot freed by a finished
+job goes to an organization that is waiting rather than back to the busiest one. A burst in one organization
+cannot starve the others. `pools[].max_runners` applies to each organization separately.
+
+`baremetal init --add --github <url>` adds a target to an existing configuration: it converts a single-target file
+to this form (keeping a `.bak`), verifies the credentials, registers the scale sets in the new organization and
+restarts the service. Converting renames the existing pools from `<pool>` to `<target>/<pool>`; on restart, runners
+recorded under the old name are adopted by the renamed pool (matched by scale set name and GitHub URL).
+
 ### `controller` / `agent`
 
 | Key | Default | Notes |
 |---|---|---|
 | `controller.listen` | `127.0.0.1:7443` | Where the controller listens for remote agents. **Loopback by default**; binding a reachable address is an explicit decision. |
 | `controller.advertise` | - | Address agents should dial when it differs from `listen`. |
+| `controller.local_agent` | `false` | Also run an agent on the controller's machine, so it runs jobs too. Same as `baremetal controller --local-agent`, but also honored by the OS service (which runs `baremetal run`). |
 | `agent.controller` | - | `host:port` of the controller. Required in `agent` mode. |
 
 > Distributed mode is described in [architecture.md](architecture.md#distributed-mode); `baremetal nodes invite` and
@@ -122,6 +165,7 @@ What a node offers = detected CPU/memory minus `reserve`, and free disk minus `r
 | `nodes` | any | Restrict placement to these node names. |
 | `node_selector` | - | Require these node labels. |
 | `image` | executor default | OCI image for `container` pools. |
+| `targets` | every target | Names from the top-level `targets` list this pool serves. Only valid with `targets`. |
 
 `baremetal init` proposes conservative values: on macOS one heavy runner owning most
 of the machine (`max_runners: 1`); elsewhere 2 CPU / 4 GiB / 20 GiB slices, at most 4.
@@ -193,7 +237,9 @@ CLI flags win over environment variables (`--config`, `run --mode`, ...).
 ## Validation rules (summary)
 
 * `mode`, `log.*`, `github.auth.type`, `executors.container.runtime` must be one of their listed values.
-* `github.url` must be a valid github.com repository or organization URL.
+* `github.url` must be a valid github.com repository or organization URL; with `targets`, it must be empty and
+  every target needs a valid, unique URL and name, complete credentials, and at least one pool serving it.
+* `pools[].targets` must name existing targets.
 * At least one pool (outside agent mode); unique, well-formed names.
 * `os`/`arch`/`executor` known; `container` only on `linux` pools; `user` not on Windows; reserved executors rejected.
 * Positive per-runner resources; `max_runners >= 1`; `0 <= min_idle <= max_runners`.

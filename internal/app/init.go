@@ -41,10 +41,13 @@ type InitOptions struct {
 	AppPrivateKeyFile string
 
 	AllowNativePublic bool
-	NoService         bool
-	NoStart           bool
-	Force             bool
-	Yes               bool
+	// Add serves GitHubURL in addition to the targets of an existing
+	// configuration, with the same pools and machines.
+	Add       bool
+	NoService bool
+	NoStart   bool
+	Force     bool
+	Yes       bool
 }
 
 // InitPrompter asks the user questions. With --yes the implementation answers
@@ -331,27 +334,66 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 	res.ConfigPath = cfgPath
 
 	existing, existingErr := loadExisting(cfgPath)
-	keepExisting := false
+	keepExisting, addTarget := false, false
+
+	// existingView is the existing configuration seen through this target
+	// (one entry of a multi-target configuration), when it already serves it.
+	var existingView *config.Config
+
+	if o.Add && existing == nil {
+		if existingErr != nil {
+			return nil, fmt.Errorf("--add extends the configuration at %s, which is unreadable: %w", cfgPath, existingErr)
+		}
+
+		return nil, fmt.Errorf("--add extends an existing configuration, but none was found at %s; run init without --add first", cfgPath)
+	}
 
 	if existing != nil {
-		same := existing.GitHub.URL == target.URL
+		match, same := findTarget(existing, target)
+		if same {
+			existingView = existing.ForTarget(match)
+		}
+
 		switch {
 		case same && !o.Force:
 			keepExisting = true
 
 			d.printf("An existing configuration for %s was found at %s; keeping it (use --force to regenerate).\n", target.Slug(), cfgPath)
-		case !o.Force:
-			ok, err := d.Prompt.Confirm(fmt.Sprintf("%s already configures %s. Replace it for %s? (the old file is kept as .bak)", cfgPath, existing.GitHub.URL, target.URL), false)
+		case o.Force:
+		case existing.Mode == config.ModeAgent:
+			return nil, fmt.Errorf("%s is an agent configuration: agents hold no GitHub credentials. Add organizations on the controller with `baremetal init --add --github %s`", cfgPath, target.URL)
+		case o.Add:
+			addTarget = true
+		case o.Yes:
+			return nil, fmt.Errorf("%w: existing configuration at %s targets a different GitHub URL (%s); re-run with --add to serve %s as well, or with --force to replace it",
+				ErrAborted, cfgPath, configuredURLs(existing), target.URL)
+		default:
+			add, err := d.Prompt.Confirm(fmt.Sprintf("%s already configures %s. Add %s as another target, served by the same pools and machines?", cfgPath, configuredURLs(existing), target.URL), true)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrAborted, err)
+			}
+
+			if add {
+				addTarget = true
+
+				break
+			}
+
+			ok, err := d.Prompt.Confirm(fmt.Sprintf("Replace the configuration with one for %s only? (the old file is kept as .bak)", target.URL), false)
 			if err != nil || !ok {
-				return nil, fmt.Errorf("%w: existing configuration at %s targets a different GitHub URL; re-run with --force to replace it", ErrAborted, cfgPath)
+				return nil, fmt.Errorf("%w: existing configuration at %s targets a different GitHub URL; re-run with --add to serve both, or --force to replace it", ErrAborted, cfgPath)
 			}
 		}
 	} else if existingErr != nil && !o.Force {
 		return nil, fmt.Errorf("existing configuration at %s is unreadable (%w); fix it or re-run with --force to replace it", cfgPath, existingErr)
 	}
 
+	if addTarget {
+		return d.addTarget(ctx, o, existing, target, cfgPath, res)
+	}
+
 	// 3. Credentials.
-	cr, err := resolveCredentials(ctx, &d, o, existing, keepExisting, target, o.DataDir)
+	cr, err := resolveCredentials(ctx, &d, o, existingView, keepExisting, target, filepath.Join(o.DataDir, "secrets", "github-token"))
 	if err != nil {
 		return nil, err
 	}
@@ -384,14 +426,21 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 
 	res.Config = cfg
 
+	// vcfg is the single-target view of this target (cfg itself unless the
+	// kept configuration serves several targets).
+	vcfg := cfg
+	if m, ok := findTarget(cfg, target); ok && cfg.MultiTarget() {
+		vcfg = cfg.ForTarget(m)
+	}
+
 	// 5. Verify GitHub access with read-only calls, then public-repo safety.
 	var gh InitGitHub
 	if d.NewGitHub != nil {
-		if gh, err = d.NewGitHub(cfg, cr.token); err != nil {
+		if gh, err = d.NewGitHub(vcfg, cr.token); err != nil {
 			return nil, fmt.Errorf("create GitHub client: %w", err)
 		}
 
-		names := poolNames(cfg)
+		names := poolNames(vcfg)
 
 		d.printf("Verifying GitHub credentials and permissions...\n")
 
@@ -404,13 +453,15 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 		}
 	}
 
-	if err := d.publicRepoGate(ctx, o, cfg, target, cr.token); err != nil {
+	if err := d.publicRepoGate(ctx, o, vcfg, target, cr.token); err != nil {
 		return nil, err
 	}
 
+	cfg.Security.AllowNativeOnPublicRepo = cfg.Security.AllowNativeOnPublicRepo || vcfg.Security.AllowNativeOnPublicRepo
+
 	// 6. Scale sets, idempotently.
 	if gh != nil {
-		for _, p := range cfg.Pools {
+		for _, p := range vcfg.Pools {
 			ss, err := gh.EnsureScaleSet(ctx, p.Name, p.Labels)
 			if err != nil {
 				return nil, fmt.Errorf("register scale set %q: %w", p.Name, err)
@@ -434,13 +485,13 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 
 	// 8. Persist: token first (the config only references it), then the config.
 	if cr.saveToken {
-		if err := secrets.Save(cfg.GitHub.Auth.TokenFile, cr.token); err != nil {
+		if err := secrets.Save(vcfg.GitHub.Auth.TokenFile, cr.token); err != nil {
 			return nil, fmt.Errorf("store token: %w", err)
 		}
 
 		res.TokenSaved = true
 
-		d.printf("Token stored in %s (permissions 0600).\n", cfg.GitHub.Auth.TokenFile)
+		d.printf("Token stored in %s (permissions 0600).\n", vcfg.GitHub.Auth.TokenFile)
 	}
 
 	if !keepExisting {
@@ -453,18 +504,30 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 		d.printf("Configuration written to %s\n", cfgPath)
 	}
 
-	for _, p := range cfg.Pools {
+	for _, p := range vcfg.Pools {
 		res.RunsOn = append(res.RunsOn, p.Labels[0])
 	}
 
 	// 9. Service.
+	if err := d.finishService(ctx, o, cfg, cfgPath, res); err != nil {
+		return nil, err
+	}
+
+	d.printSummary(res)
+
+	return res, nil
+}
+
+// finishService installs (or reinstalls) and starts the OS service so the
+// running controller picks up the configuration, then waits for GitHub.
+func (d *InitDeps) finishService(ctx context.Context, o InitOptions, cfg *config.Config, cfgPath string, res *InitResult) error {
 	switch {
 	case o.NoService:
 		d.printf("\nSkipping service installation (--no-service). Start Baremetal in the foreground with:\n  baremetal run --config %s\n", cfgPath)
 	case d.InstallService == nil:
 	default:
 		if err := d.InstallService(ctx, cfg, cfgPath, !o.NoStart); err != nil {
-			return nil, fmt.Errorf("install service: %w", err)
+			return fmt.Errorf("install service: %w", err)
 		}
 
 		res.ServiceInstalled = true
@@ -484,9 +547,7 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 		}
 	}
 
-	d.printSummary(res)
-
-	return res, nil
+	return nil
 }
 
 func (d *InitDeps) printSummary(res *InitResult) {
@@ -627,8 +688,9 @@ func writeConfig(path string, cfg *config.Config, backup bool) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func resolveCredentials(ctx context.Context, d *InitDeps, o InitOptions, existing *config.Config, keep bool, t config.Target, dataDir string) (creds, error) {
-	defFile := filepath.Join(dataDir, "secrets", "github-token")
+// resolveCredentials finds credentials for t. defFile is where a token that
+// has to be stored goes (each additional target gets its own file).
+func resolveCredentials(ctx context.Context, d *InitDeps, o InitOptions, existing *config.Config, keep bool, t config.Target, defFile string) (creds, error) {
 	pat := func(token, source string, auth config.AuthConfig, save bool) creds {
 		auth.Type = "pat"
 

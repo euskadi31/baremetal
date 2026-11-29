@@ -7,10 +7,12 @@ import (
 	"os"
 
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/euskadi31/baremetal/internal/app"
+	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/observability"
 	"github.com/euskadi31/baremetal/internal/platform"
 	"github.com/euskadi31/baremetal/internal/service"
@@ -128,33 +130,60 @@ func deleteScaleSets(cmd *cobra.Command, gf *globalFlags, dry bool) error {
 		return nil
 	}
 
-	var gh interface {
+	type deleter interface {
 		DeleteScaleSet(ctx context.Context, id int) error
 	}
 
-	if !dry {
-		red := observability.NewRedactor()
+	// Each scale set lives on the target it was registered for; use that
+	// target's credentials (several organizations may be configured).
+	red := observability.NewRedactor()
+	clients := map[string]deleter{}
+	targets := map[string]config.TargetConfig{}
 
-		c, err := app.GitHubClient(cfg, buildInfo(), nilLogger(), red)
-		if err != nil {
-			return withCode(exitAuth, red.RedactErr(err))
+	for _, t := range cfg.EffectiveTargets() {
+		if pt, err := config.ParseGitHubURL(t.URL); err == nil {
+			targets[strings.ToLower(pt.URL)] = t
+		}
+	}
+
+	clientFor := func(url string) (deleter, error) {
+		key := strings.ToLower(url)
+		if c, ok := clients[key]; ok {
+			return c, nil
 		}
 
-		gh = c
+		t, ok := targets[key]
+		if !ok {
+			return nil, fmt.Errorf("%s is no longer in the configuration, so its credentials are unknown; delete the scale set in GitHub's settings, or add the target back", url)
+		}
+
+		c, err := app.GitHubClient(cfg.ForTarget(t), buildInfo(), nilLogger(), red)
+		if err != nil {
+			return nil, withCode(exitAuth, red.RedactErr(err))
+		}
+
+		clients[key] = c
+
+		return c, nil
 	}
 
 	for _, ss := range sets {
 		if dry {
-			fmt.Fprintf(out, "would delete GitHub scale set %q (id %d)\n", ss.Name, ss.ScaleSetID)
+			fmt.Fprintf(out, "would delete GitHub scale set %q (id %d) on %s\n", ss.Name, ss.ScaleSetID, ss.GitHubURL)
 
 			continue
 		}
 
-		if err := gh.DeleteScaleSet(cmd.Context(), ss.ScaleSetID); err != nil {
-			return withCode(authCode(err), fmt.Errorf("delete scale set %q: %w", ss.Name, err))
+		gh, err := clientFor(ss.GitHubURL)
+		if err != nil {
+			return err
 		}
 
-		fmt.Fprintf(out, "deleted GitHub scale set %q (id %d)\n", ss.Name, ss.ScaleSetID)
+		if err := gh.DeleteScaleSet(cmd.Context(), ss.ScaleSetID); err != nil {
+			return withCode(authCode(err), fmt.Errorf("delete scale set %q on %s: %w", ss.Name, ss.GitHubURL, err))
+		}
+
+		fmt.Fprintf(out, "deleted GitHub scale set %q (id %d) on %s\n", ss.Name, ss.ScaleSetID, ss.GitHubURL)
 	}
 
 	return nil

@@ -69,9 +69,13 @@ A repository URL registers repository-scoped runners; an organization URL regist
 organization-wide runners. Running init again is safe: the existing configuration for
 the same target is kept and nothing is duplicated.
 
+Several organizations can share the same machines: run init for the first one,
+then add the others with --add (the pools serve every target and share capacity).
+
 Examples:
   baremetal init --github https://github.com/my-org/my-repo
-  baremetal init --github https://github.com/my-org --token-file ~/token --yes`,
+  baremetal init --github https://github.com/my-org --token-file ~/token --yes
+  baremetal init --add --github https://github.com/other-org --token-file ~/other-token`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runInit(cmd, gf, &o, &sf)
@@ -94,6 +98,7 @@ Examples:
 	fl.BoolVar(&o.NoStart, "no-start", false, "install the service but do not start it")
 	fl.StringVar(&o.DataDir, "data-dir", "", "data directory (default depends on the OS and service scope)")
 	fl.BoolVar(&o.Force, "force", false, "replace an existing configuration (the old file is kept as .bak)")
+	fl.BoolVar(&o.Add, "add", false, "serve this organization or repository too, with the existing pools and machines (several targets)")
 	sf.bind(c)
 
 	return c

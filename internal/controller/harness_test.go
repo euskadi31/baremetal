@@ -277,15 +277,18 @@ func (h *harness) start() {
 	}
 }
 
-func (h *harness) ssID(pool string) int {
-	h.t.Helper()
+func (h *harness) ssID(pool string) int { return h.gh.ssID(h.t, pool) }
+
+// ssID waits for the scale set named name to be registered on f.
+func (f *fakeGH) ssID(t *testing.T, name string) int {
+	t.Helper()
 
 	deadline := time.Now().Add(10 * time.Second)
 
 	for time.Now().Before(deadline) {
-		h.gh.mu.Lock()
-		id, ok := h.gh.ssByName[pool]
-		h.gh.mu.Unlock()
+		f.mu.Lock()
+		id, ok := f.ssByName[name]
+		f.mu.Unlock()
 
 		if ok {
 			return id
@@ -294,9 +297,16 @@ func (h *harness) ssID(pool string) int {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	h.t.Fatalf("scale set for %s never registered", pool)
+	t.Fatalf("scale set %s never registered", name)
 
 	return 0
+}
+
+func (f *fakeGH) jits() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.jitCalls
 }
 
 // addNode creates a real agent (fake runner process) on the harness controller.

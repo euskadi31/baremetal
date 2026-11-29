@@ -267,7 +267,36 @@ func checkDataDir(env DoctorEnv) []CheckResult {
 const patFix = "The token was rejected or lacks permission. Repository scope: classic PAT with `repo`, or fine-grained with Administration read/write. " +
 	"Organization scope: classic `admin:org`, or fine-grained Organization 'Self-hosted runners' read/write. See docs/github-authentication.md."
 
+// checkGitHub verifies credentials and permissions for every GitHub target.
+// With several targets each result names the target it is about.
 func checkGitHub(ctx context.Context, env DoctorEnv) []CheckResult {
+	if !env.Cfg.MultiTarget() {
+		return checkGitHubTarget(ctx, env)
+	}
+
+	var out []CheckResult
+
+	for i, t := range env.Cfg.EffectiveTargets() {
+		te := env
+		te.Cfg = env.Cfg.ForTarget(t)
+
+		if i > 0 {
+			te.Reach = nil // connectivity to api.github.com is the same for every target
+		}
+
+		for _, r := range checkGitHubTarget(ctx, te) {
+			if r.Name != "github connectivity" {
+				r.Name += " (" + t.Name + ")"
+			}
+
+			out = append(out, r)
+		}
+	}
+
+	return out
+}
+
+func checkGitHubTarget(ctx context.Context, env DoctorEnv) []CheckResult {
 	cfg := env.Cfg
 
 	var out []CheckResult

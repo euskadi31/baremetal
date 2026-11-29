@@ -80,10 +80,10 @@ and checks every setting. Exit code 2 means the configuration is invalid.`,
 			}
 
 			if gf.json {
-				return printJSON(cmd.OutOrStdout(), map[string]any{"valid": true, "mode": cfg.Mode, "pools": len(cfg.Pools)})
+				return printJSON(cmd.OutOrStdout(), map[string]any{"valid": true, "mode": cfg.Mode, "pools": len(cfg.Pools), "targets": len(cfg.EffectiveTargets())})
 			}
 
-			fmt.Fprintf(cmd.OutOrStdout(), "configuration is valid (mode %s, %d pool(s))\n", cfg.Mode, len(cfg.Pools))
+			fmt.Fprintf(cmd.OutOrStdout(), "configuration is valid (mode %s, %d pool(s), %d GitHub target(s))\n", cfg.Mode, len(cfg.Pools), len(cfg.EffectiveTargets()))
 
 			return nil
 		},

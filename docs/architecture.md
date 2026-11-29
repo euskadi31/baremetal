@@ -63,7 +63,11 @@ set protocol over raw HTTP.
 4. All `JobAvailable` jobs are acquired (`AcquireJobs`); GitHub owns final assignment,
    Baremetal owns capacity and placement.
 5. `reconcilePool` computes what to do (see below), reserves resources atomically,
-   and launches provisioning in bounded goroutines.
+   and launches provisioning in bounded goroutines. With several GitHub targets, each pool
+   exists once per target (ID `<target>/<pool>`, its own client, session and scale set), and
+   the copies of a pool are planned together: free capacity goes one runner at a time to the
+   copy with the fewest active runners (max-min fairness), so one organization cannot starve
+   the others. Every runner is generated, and deregistered, through its own target's client.
 6. The **capacity advertised to GitHub** (`maxCapacity` of each poll) is
    *existing runners + additional runners the fleet can really host right now*, capped
    by the pool maximum. A node that goes offline stops contributing immediately.

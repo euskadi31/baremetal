@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/runner"
@@ -98,14 +99,32 @@ func (c *Controller) restore(ctx context.Context) error {
 		return err
 	}
 
+	sets, err := c.store.ListScaleSets(ctx)
+	if err != nil {
+		return err
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	now := c.clock.Now()
 
-	var deregs []int64
+	var deregs []ghRunner
 
 	for _, inst := range insts {
+		if c.pools[inst.PoolID] == nil {
+			if id := c.remapPoolLocked(inst.PoolID, sets); id != "" {
+				// The configuration moved from a single target to the targets
+				// list: same scale set, new pool ID. Keep counting the runner
+				// (and its reservation) under the pool that now owns it.
+				c.log.Info("runner adopted by renamed pool", "runner", inst.ID, "from", inst.PoolID, "to", id)
+				inst.PoolID = id
+				c.persist(inst)
+			} else {
+				c.log.Warn("restored runner belongs to a pool that is no longer configured", "runner", inst.ID, "pool", inst.PoolID)
+			}
+		}
+
 		rs := &runnerState{inst: inst}
 		c.runners[inst.ID] = rs
 
@@ -135,10 +154,29 @@ func (c *Controller) restore(ctx context.Context) error {
 	return nil
 }
 
+// remapPoolLocked finds the configured pool that now owns the scale set
+// recorded for the unknown pool ID old: same scale set name on the same GitHub
+// target. It returns "" when there is no unambiguous match. Callers hold c.mu.
+func (c *Controller) remapPoolLocked(old string, sets []storage.ScaleSet) string {
+	for _, ss := range sets {
+		if ss.PoolID != old {
+			continue
+		}
+
+		for id, p := range c.pools {
+			if p.ssName == ss.Name && strings.EqualFold(p.target.URL, ss.GitHubURL) {
+				return id
+			}
+		}
+	}
+
+	return ""
+}
+
 // finalize completes an instance whose cleanup has succeeded (or that never
 // reached a node): releases its reservation and drops it from the active set.
-// Callers must hold c.mu. It returns the GitHub runner ID to deregister.
-func (c *Controller) finalize(rs *runnerState, ok bool) (githubID int64) {
+// Callers must hold c.mu. It returns the GitHub runner registration to remove.
+func (c *Controller) finalize(rs *runnerState, ok bool) ghRunner {
 	inst := rs.inst
 
 	if ok {
@@ -169,7 +207,7 @@ func (c *Controller) finalize(rs *runnerState, ok bool) (githubID int64) {
 	c.log.Info("runner finished", "runner", inst.ID, "pool", inst.PoolID, "node", inst.NodeID,
 		"exec", inst.Exec, "cleanup", inst.Cleanup, "error", inst.Error)
 
-	return inst.GitHubRunner
+	return ghRunner{pool: inst.PoolID, id: inst.GitHubRunner}
 }
 
 // activeStates are the states that count as existing runner capacity.

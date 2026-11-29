@@ -154,7 +154,7 @@ func (c *Controller) onEvent(ctx context.Context, ns *nodeState, ev fleet.Event)
 	pool := c.pools[inst.PoolID]
 
 	var (
-		ghID      int64
+		ghID      ghRunner
 		reconcile bool
 	)
 
@@ -255,7 +255,7 @@ func (c *Controller) onReport(ctx context.Context, ns *nodeState, rep fleet.Repo
 
 	var (
 		orphans []string
-		deregs  []int64
+		deregs  []ghRunner
 	)
 
 	for _, rs := range c.runners {
@@ -393,7 +393,7 @@ func (c *Controller) maintain() []stop {
 
 	var stops []stop
 
-	var deregs []int64
+	var deregs []ghRunner
 
 	for _, ns := range c.nodes {
 		for _, id := range ns.ledger.Expire() {
@@ -421,7 +421,7 @@ func (c *Controller) maintain() []stop {
 				c.persist(inst)
 				c.log.Warn("runner marked lost: node unreachable", "runner", inst.ID, "node", inst.NodeID)
 
-				deregs = append(deregs, inst.GitHubRunner)
+				deregs = append(deregs, ghRunner{pool: inst.PoolID, id: inst.GitHubRunner})
 			}
 		case (inst.State == runner.Preparing || inst.State == runner.Starting) && now.Sub(inst.StateSince) > c.cfg.StartTimeout:
 			inst.Exec = runner.ExecTimeout
