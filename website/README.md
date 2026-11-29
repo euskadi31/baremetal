@@ -7,7 +7,24 @@ that touches them. This README is **not** published.
 
 Preview locally: `python3 -m http.server -d website 8000`, or open `index.html`.
 
-## Connecting the custom domain
+## Cloudflare Pages (Git integration)
+
+Cloudflare builds and deploys on every push, so no CI workflow is needed. Create a Pages project from this
+repository with:
+
+| Setting | Value |
+|---|---|
+| Production branch | `main` |
+| Framework preset | `None` |
+| Build command | `sh scripts/build-site.sh` |
+| Build output directory | `website/dist` |
+| Root directory | *(empty, the repository root; the build reads `scripts/`)* |
+
+Then add the custom domain `baremetal.tools` in the project's *Custom domains* tab. `website/_headers` sets the
+content type and cache headers for the installers. Check with `curl -fsSL https://baremetal.tools/install.sh | head -3`.
+If you use Cloudflare Pages, the GitHub Pages workflow and the DNS section below are not needed.
+
+## Connecting the custom domain (GitHub Pages alternative)
 
 Nothing here assumes DNS, certificates or repository settings are already configured. Do these once:
 
