@@ -49,6 +49,7 @@
           <div class="card"><h3>Resource-aware</h3><p>Hard per-runner CPU, memory and disk reservations. It never oversubscribes a machine; extra jobs wait in GitHub's queue.</p></div>
           <div class="card"><h3>Official parts</h3><p>Built on the official <code>actions/scaleset</code> SDK and the official <code>actions/runner</code>, checksum-verified.</p></div>
           <div class="card"><h3>One binary</h3><p>Standalone on one machine, or a controller with remote agents over mutual TLS that dial out (no inbound ports).</p></div>
+          <div class="card"><h3>Several organizations</h3><p>The same machines run the CI of several GitHub organizations or repositories. Capacity is shared fairly: a burst in one organization never starves the others.</p></div>
         </div>
       </section>
 
@@ -96,6 +97,9 @@ baremetal init --github https://github.com/YOU/YOUR-REPO
 #     build:
 #       runs-on: baremetal-linux
 
+# serve more organizations with the same machines
+baremetal init --add --github https://github.com/OTHER-ORG
+
 # watch it work
 baremetal status</code></pre>
         <p>Add more machines to the fleet with a one-time token:
@@ -109,7 +113,7 @@ baremetal status</code></pre>
 <pre><code>GitHub scale set ──messages──▶ controller ──schedule──▶ agent ──▶ ephemeral runner
  (TotalAssignedJobs)          (SQLite state)            (per machine)   (one job)</code></pre>
         <ol>
-          <li>The controller registers one scale set per pool and listens to GitHub's message session.</li>
+          <li>The controller registers one scale set per pool (and per organization when it serves several) and listens to GitHub's message session.</li>
           <li><code>TotalAssignedJobs</code> is the demand signal. The scheduler places runners on nodes with enough free resources and reserves them atomically.</li>
           <li>A just-in-time configuration is generated; the agent starts the official runner from a verified, private copy.</li>
           <li>When the runner exits its process tree is killed, its directory deleted, its resources released and its registration reconciled.</li>
