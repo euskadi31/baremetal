@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	osuser "os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,10 @@ func New(opts Options) *Executor {
 
 	if opts.Chown == nil {
 		opts.Chown = os.Lchown
+	}
+
+	if opts.Reachable == nil {
+		opts.Reachable = untraversableParent
 	}
 
 	if opts.Credential == nil {
@@ -193,9 +198,59 @@ func (e *Executor) prepare(id identity, spec executor.Spec) error {
 				return err
 			}
 		}
+
+		// Baremetal never widens the parents (the default work root sits in the
+		// private data directory, next to the state and configuration): fail
+		// with the fix instead of a bare "permission denied" from exec.
+		if dir, ok := e.opts.Reachable(filepath.Dir(e.opts.WorkRoot), id); !ok {
+			return fmt.Errorf("account %q cannot reach node.work_dir %s: %s is not searchable by it. "+
+				"Set node.work_dir to a directory whose parents are searchable (for example /var/lib/baremetal-work, with / and /var/lib mode 0755), "+
+				"or add search permission to %s (chmod o+x); see docs/executors.md", id.Name, e.opts.WorkRoot, dir, dir)
+		}
 	}
 
 	return nil
+}
+
+// untraversableParent walks from dir up to the root and returns the first
+// directory id cannot search (execute permission for its uid, one of its
+// groups, or others). ok is true when every directory is searchable.
+func untraversableParent(dir string, id identity) (string, bool) {
+	for {
+		fi, err := os.Stat(dir)
+		if err != nil {
+			return dir, false
+		}
+
+		if !searchable(fi, id) {
+			return dir, false
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", true
+		}
+
+		dir = parent
+	}
+}
+
+func searchable(fi fs.FileInfo, id identity) bool {
+	perm := fi.Mode().Perm()
+
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return perm&0o001 != 0
+	}
+
+	switch {
+	case st.Uid == id.UID:
+		return perm&0o100 != 0
+	case st.Gid == id.GID || slices.Contains(id.Groups, st.Gid):
+		return perm&0o010 != 0
+	default:
+		return perm&0o001 != 0
+	}
 }
 
 // chownTree changes ownership of every entry under root without following symlinks.

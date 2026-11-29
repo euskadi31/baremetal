@@ -38,4 +38,7 @@ type Options struct {
 	Lookup     func(name string) (identity, error)
 	Chown      func(path string, uid, gid int) error
 	Credential func(cmd *exec.Cmd, id identity) error
+	// Reachable reports the first directory from dir up to the root that id
+	// cannot search (ok when there is none).
+	Reachable func(dir string, id identity) (blocked string, ok bool)
 }

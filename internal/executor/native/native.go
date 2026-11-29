@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/executor"
@@ -24,6 +25,10 @@ import (
 // errNoGraceful is returned by treeControl.terminate when the platform has no
 // graceful-stop mechanism for this process.
 var errNoGraceful = errors.New("graceful stop not supported")
+
+// startBusyRetries bounds the retries of a start refused with ETXTBSY
+// (about 2s in total).
+const startBusyRetries = 20
 
 // Options configures the native executor.
 type Options struct {
@@ -197,37 +202,64 @@ func (e *Executor) Start(ctx context.Context, spec executor.Spec) (executor.Proc
 		name, args = "caffeinate", append([]string{"-i", bin}, args...)
 	}
 
-	// exec.Command (not CommandContext): the instance outlives the caller's
-	// request context; lifetime is managed through Stop/Kill.
-	cmd := exec.Command(name, args...) //nolint:gosec // argv array, no shell; bin is inside the instance dir
-	cmd.Dir = spec.RunnerDir
-	cmd.Env = e.BuildEnv(spec)
-
 	out := spec.Output
 	if out == nil {
 		out = io.Discard
 	}
 
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = 5 * time.Second // do not hang on inherited pipes
+	var (
+		cmd  *exec.Cmd
+		tree *treeControl
+	)
 
-	tree := newTree()
-	tree.prepare(cmd)
+	for attempt := 0; ; attempt++ {
+		// exec.Command (not CommandContext): the instance outlives the caller's
+		// request context; lifetime is managed through Stop/Kill. A Cmd starts
+		// only once, so every attempt builds a new one.
+		cmd = exec.Command(name, args...) //nolint:gosec // argv array, no shell; bin is inside the instance dir
+		cmd.Dir = spec.RunnerDir
+		cmd.Env = e.BuildEnv(spec)
+		cmd.Stdout, cmd.Stderr = out, out
+		cmd.WaitDelay = 5 * time.Second // do not hang on inherited pipes
 
-	if e.opts.Wrap != nil {
-		if err := e.opts.Wrap(cmd); err != nil {
+		tree = newTree()
+		tree.prepare(cmd)
+
+		if e.opts.Wrap != nil {
+			if err := e.opts.Wrap(cmd); err != nil {
+				tree.close()
+
+				return nil, err
+			}
+		}
+
+		if err := ctx.Err(); err != nil {
+			tree.close()
+
 			return nil, err
 		}
-	}
 
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+		err := cmd.Start()
+		if err == nil {
+			break
+		}
 
-	if err := cmd.Start(); err != nil {
 		tree.close()
 
-		return nil, fmt.Errorf("start runner: %w", err)
+		if !errors.Is(err, syscall.ETXTBSY) || attempt >= startBusyRetries {
+			return nil, fmt.Errorf("start runner: %w", err)
+		}
+
+		// Linux refuses to execute a file that some process still has open for
+		// writing. The runner binary was just copied into the instance, and any
+		// process forked meanwhile (another runner starting) briefly inherits
+		// the copy's descriptor until it execs: golang/go#22315. It clears in
+		// milliseconds, so retry with a short, growing delay.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 10 * time.Millisecond):
+		}
 	}
 
 	if err := tree.attach(cmd); err != nil {

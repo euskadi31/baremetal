@@ -206,9 +206,21 @@ func TestRunnerFullLifecycle(t *testing.T) {
 		t.Fatal("diagnostics must never contain the JIT config")
 	}
 
-	if h.a.ActiveCount() != 0 {
+	// The cleaned event is emitted just before the instance is forgotten.
+	if !pollUntil(5*time.Second, func() bool { return h.a.ActiveCount() == 0 }) {
 		t.Fatal("runner not forgotten after cleanup")
 	}
+}
+
+// pollUntil polls cond until it holds or d elapses.
+func pollUntil(d time.Duration, cond func() bool) bool {
+	for deadline := time.Now().Add(d); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+	}
+
+	return cond()
 }
 
 func subsequence(got, want []fleet.EventKind) bool {
@@ -515,8 +527,15 @@ func TestSnapshot(t *testing.T) {
 	h.col.wait(t, "s1", fleet.EvReady)
 	h.col.wait(t, "s2", fleet.EvReady)
 
-	rep := h.a.Snapshot()
-	if len(rep.Runners) != 2 || rep.Runners[0].RunnerID != "s1" || rep.Runners[0].Phase != fleet.EvReady {
+	// Events are emitted just before the phase is recorded: poll briefly.
+	var rep fleet.Report
+
+	ok := pollUntil(5*time.Second, func() bool {
+		rep = h.a.Snapshot()
+
+		return len(rep.Runners) == 2 && rep.Runners[0].RunnerID == "s1" && rep.Runners[0].Phase == fleet.EvReady && rep.Runners[1].Phase == fleet.EvReady
+	})
+	if !ok {
 		t.Fatalf("%+v", rep)
 	}
 

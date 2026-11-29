@@ -55,5 +55,12 @@ func (p Policy) Delay(attempt int) time.Duration {
 		d *= 1 - j*r
 	}
 
+	// Converting a float64 beyond the int64 range is implementation-defined
+	// (amd64 yields math.MinInt64, a negative delay; arm64 saturates).
+	// float64(math.MaxInt64) rounds up to 2^63, itself out of range.
+	if d >= float64(math.MaxInt64) || math.IsNaN(d) {
+		return time.Duration(math.MaxInt64)
+	}
+
 	return time.Duration(d)
 }

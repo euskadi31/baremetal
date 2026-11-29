@@ -96,12 +96,18 @@ named by `executors.user.account`, using standard OS credentials (uid/gid/groups
   gid 0 are refused (`root` is also rejected by config validation).
 * Baremetal does not create the account. Linux example:
   `useradd --system --create-home --shell /usr/sbin/nologin baremetal-ci`.
+* The account must be able to **reach `node.work_dir`**: every directory above it needs
+  search (`x`) permission for that account. The default work directory is inside the
+  private data directory (mode `0700`), which Baremetal does not widen, so set a separate
+  one, for example `node.work_dir: /var/lib/baremetal-work` (Baremetal adds `o+x` to the work
+  directory itself, nothing more). Otherwise runners are refused with a message naming the
+  directory to fix.
 * Isolation is file permissions only: all runners on the node share the one account, the
   kernel, the network and the process table.
 * Not available on Windows in this version.
-* The real privilege drop test (`TestRealPrivilegeDrop`) only runs as root and has **not**
-  been run in the development environment: validate it on your hardware
-  (`sudo go test ./internal/executor/user/`).
+* The real privilege drop test (`TestRealPrivilegeDrop`) only runs as root. It has been
+  run as root in a Linux container (`golang:1.27.4`, linux/arm64), not on a physical Linux
+  host or macOS: validate it on your hardware (`sudo go test ./internal/executor/user/`).
 
 ## `container` (Linux)
 

@@ -71,8 +71,8 @@ func TestScaleUpRunJobsAndRelease(t *testing.T) {
 	l.deliver(github.Message{Idle: true, Stats: stats(3)})
 	h.waitState("pool-a", runner.Ready, 3)
 
-	if h.gh.jitCalls != 3 {
-		t.Fatalf("jit calls = %d, want 3", h.gh.jitCalls)
+	if h.gh.jits() != 3 {
+		t.Fatalf("jit calls = %d, want 3", h.gh.jits())
 	}
 
 	// Run all three jobs concurrently on one host.
@@ -111,8 +111,8 @@ func TestScaleUpRunJobsAndRelease(t *testing.T) {
 		t.Fatalf("resources not released: %+v", used)
 	}
 
-	if h.gh.jitCalls != 3 {
-		t.Fatalf("extra runners were created after jobs completed: %d JIT calls", h.gh.jitCalls)
+	if h.gh.jits() != 3 {
+		t.Fatalf("extra runners were created after jobs completed: %d JIT calls", h.gh.jits())
 	}
 
 	eventually(t, "github registrations removed", func() bool { return len(h.gh.removedIDs()) == 3 })
@@ -143,8 +143,8 @@ func TestCapacityLimitsAndQueueing(t *testing.T) {
 	// More demand than capacity: jobs stay queued, no oversubscription.
 	l.deliver(github.Message{Stats: stats(5)})
 
-	if h.active() != 2 || h.gh.jitCalls != 2 {
-		t.Fatalf("active=%d jit=%d, want 2/2", h.active(), h.gh.jitCalls)
+	if h.active() != 2 || h.gh.jits() != 2 {
+		t.Fatalf("active=%d jit=%d, want 2/2", h.active(), h.gh.jits())
 	}
 
 	if got := h.maxAdvertised("pool-a"); got != 2 {
@@ -160,8 +160,8 @@ func TestNoNodesMeansZeroCapacity(t *testing.T) {
 
 	l.deliver(github.Message{Initial: true, Stats: stats(4)})
 
-	if h.active() != 0 || h.maxAdvertised("pool-a") != 0 || h.gh.jitCalls != 0 {
-		t.Fatalf("active=%d max=%d jit=%d", h.active(), h.maxAdvertised("pool-a"), h.gh.jitCalls)
+	if h.active() != 0 || h.maxAdvertised("pool-a") != 0 || h.gh.jits() != 0 {
+		t.Fatalf("active=%d max=%d jit=%d", h.active(), h.maxAdvertised("pool-a"), h.gh.jits())
 	}
 
 	// A node joining later immediately picks up queued work.
@@ -186,8 +186,8 @@ func TestPoolMaxAndMinIdle(t *testing.T) {
 	l.deliver(github.Message{Stats: stats(50)})
 	h.waitState("pool-a", runner.Ready, 3)
 
-	if h.gh.jitCalls != 3 {
-		t.Fatalf("jit=%d", h.gh.jitCalls)
+	if h.gh.jits() != 3 {
+		t.Fatalf("jit=%d", h.gh.jits())
 	}
 }
 
@@ -238,15 +238,10 @@ func TestProvisioningFailureBackoffNoInfiniteLoop(t *testing.T) {
 	l := h.listener("pool-a")
 	l.deliver(github.Message{Initial: true, Stats: stats(2)})
 
-	eventually(t, "first failure", func() bool {
-		h.gh.mu.Lock()
-		defer h.gh.mu.Unlock()
-
-		return h.gh.jitCalls >= 1
-	})
+	eventually(t, "first failure", func() bool { return h.gh.jits() >= 1 })
 	eventually(t, "failed runners finalized", func() bool { return h.active() == 0 })
 
-	calls := func() int { h.gh.mu.Lock(); defer h.gh.mu.Unlock(); return h.gh.jitCalls }
+	calls := h.gh.jits
 	first := calls()
 
 	// Hammering reconciliation inside the backoff window must not retry.
@@ -398,8 +393,8 @@ func TestNodeDisconnectStopsCapacityImmediately(t *testing.T) {
 	// New demand cannot be placed on the disconnected node.
 	l.deliver(github.Message{Stats: stats(6)})
 
-	if h.active() != 2 || h.gh.jitCalls != 2 {
-		t.Fatalf("work was scheduled on a disconnected node: active=%d jit=%d", h.active(), h.gh.jitCalls)
+	if h.active() != 2 || h.gh.jits() != 2 {
+		t.Fatalf("work was scheduled on a disconnected node: active=%d jit=%d", h.active(), h.gh.jits())
 	}
 
 	// Existing runners still count (they may be mid-job), so no duplicates either.
@@ -453,6 +448,15 @@ func TestRunnerCrashBeforeReadyFeedsBreakerAndIsCleaned(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	n1 := h.addNode("n1", 8, 32, 0)
 	n1.pipe.Close() // replace with a controllable link below
+
+	// Wait until the controller has seen n1 go away, or the start could be
+	// placed on the closed link (and n1 put in backoff) instead of on s1.
+	eventually(t, "n1 disconnected", func() bool {
+		h.c.mu.Lock()
+		defer h.c.mu.Unlock()
+
+		return !h.c.nodes["n1"].connected
+	})
 
 	// Drive events by hand through a scripted node.
 	sn := &scriptedNode{info: fleet.NodeInfo{ID: "s1", Name: "s1", OS: "linux", Arch: "amd64", Executors: []string{"native"}, Capacity: resources.Spec{CPU: resources.Cores(8), Memory: 32 * resources.GiB, Disk: 500 * resources.GiB}}}
@@ -767,8 +771,8 @@ func TestRestartDoesNotDuplicateRunners(t *testing.T) {
 	l2.deliver(github.Message{Initial: true, Stats: stats(2)})
 	time.Sleep(100 * time.Millisecond)
 
-	if h2.gh.jitCalls != 0 {
-		t.Fatalf("restart created duplicate runners: %d new JIT configs", h2.gh.jitCalls)
+	if h2.gh.jits() != 0 {
+		t.Fatalf("restart created duplicate runners: %d new JIT configs", h2.gh.jits())
 	}
 
 	if st := h2.states("pool-a"); st[runner.Running] != 1 || st[runner.Ready] != 1 {
@@ -893,8 +897,8 @@ func TestConcurrentBurstNeverOversubscribes(t *testing.T) {
 		t.Fatalf("used %+v", used)
 	}
 
-	if h.gh.jitCalls != 4 {
-		t.Fatalf("jit calls %d, want exactly 4", h.gh.jitCalls)
+	if h.gh.jits() != 4 {
+		t.Fatalf("jit calls %d, want exactly 4", h.gh.jits())
 	}
 }
 

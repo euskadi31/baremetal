@@ -44,6 +44,8 @@ func rootOpts(c *chownRec, mutate func(*Options)) Options {
 		Chown:  c.chown,
 		// Real setuid needs root; tests record the credential instead of applying it.
 		Credential: setCredential,
+		// The fake account does not exist, so the real search check cannot apply.
+		Reachable: func(string, identity) (string, bool) { return "", true },
 	}
 	if mutate != nil {
 		mutate(&o)
@@ -346,7 +348,16 @@ func TestRealPrivilegeDrop(t *testing.T) {
 		t.Skipf("skipped: account %q not found", acct)
 	}
 
-	root := filepath.Join(t.TempDir(), "work")
+	// The work root's parents must be searchable by the account (as in a real
+	// installation, see docs/executors.md); t.TempDir is created 0700.
+	base := t.TempDir()
+	for _, d := range []string{base, filepath.Dir(base)} { // t.TempDir and its parent are 0700
+		if err := os.Chmod(d, 0o711); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	root := filepath.Join(base, "work")
 	_ = os.MkdirAll(root, 0o700)
 
 	work := filepath.Join(root, "r1")
@@ -370,5 +381,37 @@ func TestRealPrivilegeDrop(t *testing.T) {
 
 	if !strings.Contains(out.String(), "USER="+acct) {
 		t.Fatalf("env %s", out)
+	}
+}
+
+func TestUntraversableParent(t *testing.T) {
+	base := t.TempDir() // 0700, owned by the test user
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	me := identity{Name: "me", UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
+	if dir, ok := untraversableParent(base, me); !ok {
+		t.Fatalf("the owner can search its own directories, refused at %s", dir)
+	}
+
+	stranger := identity{Name: "stranger", UID: 4242424, GID: 4242424}
+	if dir, ok := untraversableParent(base, stranger); ok || dir != base {
+		t.Fatalf("a 0700 directory must block other accounts: got %q ok=%v", dir, ok)
+	}
+
+	if dir, ok := untraversableParent(filepath.Join(base, "missing"), me); ok || dir == "" {
+		t.Fatalf("a missing directory must be reported: %q %v", dir, ok)
+	}
+
+	// The executor refuses up front, naming the directory to fix.
+	root := filepath.Join(base, "work")
+	_ = os.MkdirAll(filepath.Join(root, "r1"), 0o700)
+
+	e := New(Options{Account: "x", WorkRoot: root, Chown: func(string, int, int) error { return nil }})
+
+	err := e.prepare(stranger, executor.Spec{InstanceID: "r1", WorkDir: filepath.Join(root, "r1")})
+	if err == nil || !strings.Contains(err.Error(), base) || !strings.Contains(err.Error(), "node.work_dir") {
+		t.Fatalf("got %v", err)
 	}
 }
