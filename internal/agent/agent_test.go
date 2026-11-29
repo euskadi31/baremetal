@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -597,5 +598,27 @@ func TestOutputWriter(t *testing.T) {
 
 	if strings.Contains(sink.String(), "s3cr3t") || !strings.Contains(sink.String(), "[REDACTED]") {
 		t.Fatalf("redaction failed: %q", sink.String())
+	}
+}
+
+// The ready marker can be read before run() reports Started: the agent still
+// emits a complete, ordered sequence and never moves backwards.
+func TestEarlyReadyKeepsSequenceOrdered(t *testing.T) {
+	t.Parallel()
+
+	var got []fleet.EventKind
+
+	a := &Agent{}
+	a.cfg.Emit = func(e fleet.Event) { got = append(got, e.Kind) }
+	l := &local{id: "r"}
+
+	a.emit(l, fleet.EvPreparing, nil)
+	a.emit(l, fleet.EvReady, nil)   // output reader first
+	a.emit(l, fleet.EvStarted, nil) // run() late: dropped
+	a.emit(l, fleet.EvRunning, nil)
+
+	want := []fleet.EventKind{fleet.EvPreparing, fleet.EvStarted, fleet.EvReady, fleet.EvRunning}
+	if !slices.Equal(got, want) || l.phase != fleet.EvRunning {
+		t.Fatalf("events %v (phase %s), want %v", got, l.phase, want)
 	}
 }

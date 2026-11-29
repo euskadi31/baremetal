@@ -286,13 +286,24 @@ func (a *Agent) emit(l *local, k fleet.EventKind, mod func(*fleet.Event)) {
 	a.mu.Lock()
 	cur, next := startupRank[l.phase], startupRank[k]
 	backward := next > 0 && cur > next
+	// Ready (or Running) seen before run() reported Started: report Started
+	// first so the sequence stays complete; run()'s own Started is then a
+	// backward step and dropped.
+	missingStarted := next > startupRank[fleet.EvStarted] && cur < startupRank[fleet.EvStarted]
 
-	if !backward {
+	if !backward && !missingStarted {
 		l.phase = k
 	}
 	a.mu.Unlock()
 
 	if backward {
+		return
+	}
+
+	if missingStarted {
+		a.emit(l, fleet.EvStarted, nil)
+		a.emit(l, k, mod)
+
 		return
 	}
 

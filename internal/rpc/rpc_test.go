@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"path/filepath"
 	"strings"
@@ -472,7 +473,9 @@ func connectErr(t *testing.T, conn *grpc.ClientConn, hello *pb.Hello) error {
 	}
 
 	if hello != nil {
-		if err := stream.Send(&pb.AgentMessage{Msg: &pb.AgentMessage_Hello{Hello: hello}}); err != nil {
+		// io.EOF from Send means the server ended the stream; its status
+		// (the actual rejection reason) is only available from Recv.
+		if err := stream.Send(&pb.AgentMessage{Msg: &pb.AgentMessage_Hello{Hello: hello}}); err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
 	}
