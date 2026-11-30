@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,20 +236,49 @@ jobs:
 }
 
 // PermissionGuidance explains which credentials work for the target scope.
+// The fine-grained link opens GitHub's token form already filled in (name,
+// resource owner, expiry and the one permission needed), using the URL
+// parameters GitHub documents for fine-grained tokens ("Pre-filling
+// fine-grained personal access token details using URL parameters"). Classic
+// tokens have no documented pre-fill parameters, so that link is plain.
 func PermissionGuidance(t config.Target) string {
 	if t.Scope == config.ScopeOrganization {
-		return fmt.Sprintf(`Create a personal access token for the organization %q:
-  - Classic token: scope "admin:org"   (https://github.com/settings/tokens/new)
-  - Fine-grained token: Resource owner = the organization, Organization permission
-    "Self-hosted runners: Read and write"   (https://github.com/settings/personal-access-tokens/new)
-For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Owner)
+		return fmt.Sprintf(`Create a personal access token for the organization %q.
+  Recommended, fine-grained, pre-filled (resource owner %s, "Self-hosted runners: Read and write"):
+    %s
+  Or a classic token with scope "admin:org": https://github.com/settings/tokens/new
+For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Owner, t.Owner, TokenURL(t))
 	}
 
-	return fmt.Sprintf(`Create a personal access token for %s:
-  - Classic token: scope "repo"   (https://github.com/settings/tokens/new)
-  - Fine-grained token: Repository access = this repository, Repository permission
-    "Administration: Read and write"   (https://github.com/settings/personal-access-tokens/new)
-For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Slug())
+	return fmt.Sprintf(`Create a personal access token for %s.
+  Recommended, fine-grained, pre-filled (resource owner %s, "Administration: Read and write"):
+    %s
+    then, under "Repository access", choose "Only select repositories" and pick %s.
+  Or a classic token with scope "repo": https://github.com/settings/tokens/new
+For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Slug(), t.Owner, TokenURL(t), t.Repo)
+}
+
+// TokenURL returns GitHub's fine-grained token form pre-filled for t.
+// Repository selection cannot be pre-filled (no documented parameter).
+func TokenURL(t config.Target) string {
+	name := "Baremetal " + t.Slug()
+	if len(name) > 40 { // GitHub's limit for the name parameter
+		name = name[:40]
+	}
+
+	q := url.Values{}
+	q.Set("name", name)
+	q.Set("description", "Baremetal: registers self-hosted runners for "+t.URL)
+	q.Set("target_name", t.Owner)
+	q.Set("expires_in", "366") // the maximum; an organization policy may lower it
+
+	if t.Scope == config.ScopeOrganization {
+		q.Set("organization_self_hosted_runners", "write")
+	} else {
+		q.Set("administration", "write")
+	}
+
+	return "https://github.com/settings/personal-access-tokens/new?" + q.Encode()
 }
 
 // PublicRepoWarning is printed when a native executor would serve a public repository.
@@ -315,7 +345,7 @@ func RunInit(ctx context.Context, d InitDeps, o InitOptions) (*InitResult, error
 		return nil, fmt.Errorf("detect host: %w", err)
 	}
 
-	d.printf("Host: %s/%s, %d CPUs, %s memory, %s free disk\n", host.OS, host.Arch, host.CPUs, host.Memory, host.DiskFree)
+	d.printf("Host: %s/%s, %d CPUs, %s memory, %s free disk\n", host.OS, host.Arch, host.CPUs, host.Memory.Human(), host.DiskFree.Human())
 
 	probe := &config.Config{DataDir: o.DataDir}
 	probe.ApplyDefaults()

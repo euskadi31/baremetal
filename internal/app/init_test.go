@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -229,7 +230,21 @@ func TestPoolNameAndSnippetAndGuidance(t *testing.T) {
 		t.Fatal(g)
 	}
 
-	if g := PermissionGuidance(org); !strings.Contains(g, "admin:org") || !strings.Contains(g, "Self-hosted runners") {
+	if u := TokenURL(org); !strings.Contains(u, "organization_self_hosted_runners=write") || !strings.Contains(u, "target_name="+org.Owner) ||
+		!strings.Contains(u, "expires_in=366") || strings.Contains(u, "administration=") {
+		t.Fatalf("org token URL: %s", u)
+	}
+
+	if u := TokenURL(repo); !strings.Contains(u, "administration=write") || !strings.Contains(u, "target_name="+repo.Owner) || strings.Contains(u, "organization_") {
+		t.Fatalf("repo token URL: %s", u)
+	}
+
+	long := config.Target{URL: "https://github.com/" + strings.Repeat("o", 50), Owner: strings.Repeat("o", 50), Scope: config.ScopeOrganization}
+	if u, _ := url.Parse(TokenURL(long)); len(u.Query().Get("name")) > 40 {
+		t.Fatalf("name exceeds GitHub's 40 characters: %q", u.Query().Get("name"))
+	}
+
+	if g := PermissionGuidance(org); !strings.Contains(g, "admin:org") || !strings.Contains(g, "Self-hosted runners") || !strings.Contains(g, TokenURL(org)) {
 		t.Fatal(g)
 	}
 }

@@ -242,6 +242,12 @@ if [ "$#" -gt 0 ] && [ "$NO_INIT" -eq 0 ]; then
   say ""
   say "Running: baremetal $*"
   rm -rf "$TMP"; trap - EXIT INT TERM HUP # exec replaces the shell, so clean up first
+  # With `curl ... | sh` our stdin is the script itself: give baremetal the
+  # terminal so `init` can ask questions (the token prompt). Keep stdin when
+  # there is no terminal (CI, --yes), where init must not prompt anyway.
+  if [ ! -t 0 ] && { : </dev/tty; } 2>/dev/null; then
+    exec "$TARGET" "$@" </dev/tty
+  fi
   exec "$TARGET" "$@"
 fi
 

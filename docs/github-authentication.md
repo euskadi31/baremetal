@@ -66,6 +66,12 @@ github:
 
 ## Setting up a PAT
 
+`baremetal init` prints a link that opens GitHub's fine-grained token form already filled in: name, resource
+owner, a 366-day expiry (an organization policy may impose less) and the single permission needed
+(`organization_self_hosted_runners=write` for an organization, `administration=write` for a repository, where you
+still pick the repository under "Repository access"). It uses the URL parameters GitHub documents for fine-grained
+tokens; classic tokens have no documented equivalent.
+
 1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens**
    → Generate. Resource owner: the owner of the target. Repository access: only the target
    repository. Permissions: Repository → **Administration: Read and write**

@@ -91,6 +91,23 @@ func (b Bytes) String() string {
 	}
 }
 
+// Human renders an approximate size for people ("30.2GiB"); String stays
+// exact because it is also the configuration encoding.
+func (b Bytes) Human() string {
+	units := []struct {
+		name string
+		size Bytes
+	}{{"TiB", TiB}, {"GiB", GiB}, {"MiB", MiB}, {"KiB", KiB}}
+
+	for _, u := range units {
+		if b >= u.size {
+			return strconv.FormatFloat(float64(b)/float64(u.size), 'f', 1, 64) + u.name
+		}
+	}
+
+	return fmt.Sprintf("%dB", int64(b))
+}
+
 // MarshalText implements encoding.TextMarshaler.
 func (b Bytes) MarshalText() ([]byte, error) { return []byte(b.String()), nil }
 
