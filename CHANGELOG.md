@@ -6,6 +6,20 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+### Fixed
+
+* `curl ... | sh -s -- -- init ...`: the installer gives `baremetal` the terminal, so `init` can prompt for the
+  token (it failed with "running non-interactively").
+* Agent: Started is always reported before an early Ready; recent events are replayed after a reconnect so a
+  runner's outcome is not lost during a network cut.
+
+### Changed
+
+* `init` links to GitHub's fine-grained token form pre-filled with the resource owner, expiry and the single
+  permission needed (the name is left for you to choose), and shows memory and disk in readable units.
+
 ## [0.1.0] - 2026-11-30
 
 First release.

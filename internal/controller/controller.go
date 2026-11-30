@@ -181,7 +181,12 @@ type runnerState struct {
 	ranJob       bool
 	exited       bool
 	completedMsg bool
-	exitedAt     time.Time
+	// stopRequested is set when the controller itself asks the node to stop
+	// the runner (scale-down, start timeout). The state alone cannot tell: a
+	// node report can move a runner that exited on its own to Stopping before
+	// its exit event arrives.
+	stopRequested bool
+	exitedAt      time.Time
 }
 
 // Controller coordinates a fleet.

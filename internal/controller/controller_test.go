@@ -897,6 +897,11 @@ func TestConcurrentBurstNeverOversubscribes(t *testing.T) {
 		t.Fatalf("used %+v", used)
 	}
 
+	// Reservations are counted first; JIT configurations are generated
+	// asynchronously right after.
+	eventually(t, "4 JIT configurations", func() bool { return h.gh.jits() >= 4 })
+	time.Sleep(100 * time.Millisecond)
+
 	if h.gh.jits() != 4 {
 		t.Fatalf("jit calls %d, want exactly 4", h.gh.jits())
 	}

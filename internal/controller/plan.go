@@ -254,6 +254,7 @@ func (c *Controller) demandLocked(p *poolState, now time.Time) (*poolDemand, []s
 		}
 
 		if err := c.advance(rs.inst, runner.Stopping, "scale down: idle"); err == nil {
+			rs.stopRequested = true
 			c.persist(rs.inst)
 			stops = append(stops, stop{node: c.nodes[rs.inst.NodeID], runnerID: id})
 			d.current--

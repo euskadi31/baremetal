@@ -239,9 +239,13 @@ func TestPoolNameAndSnippetAndGuidance(t *testing.T) {
 		t.Fatalf("repo token URL: %s", u)
 	}
 
-	long := config.Target{URL: "https://github.com/" + strings.Repeat("o", 50), Owner: strings.Repeat("o", 50), Scope: config.ScopeOrganization}
-	if u, _ := url.Parse(TokenURL(long)); len(u.Query().Get("name")) > 40 {
-		t.Fatalf("name exceeds GitHub's 40 characters: %q", u.Query().Get("name"))
+	// Neutral: no suggested name, and nothing identifying in the description.
+	for _, raw := range []string{"https://github.com/acme-corp", "https://github.com/acme-corp/secret-repo"} {
+		tg, _ := config.ParseGitHubURL(raw)
+		u, _ := url.Parse(TokenURL(tg))
+		if q := u.Query(); q.Has("name") || strings.Contains(q.Get("description"), "acme") || strings.Contains(q.Get("description"), "secret") || q.Get("target_name") != "acme-corp" {
+			t.Fatalf("token URL must stay neutral: %s", u)
+		}
 	}
 
 	if g := PermissionGuidance(org); !strings.Contains(g, "admin:org") || !strings.Contains(g, "Self-hosted runners") || !strings.Contains(g, TokenURL(org)) {

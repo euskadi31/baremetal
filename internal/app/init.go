@@ -244,33 +244,29 @@ jobs:
 func PermissionGuidance(t config.Target) string {
 	if t.Scope == config.ScopeOrganization {
 		return fmt.Sprintf(`Create a personal access token for the organization %q.
-  Recommended, fine-grained, pre-filled (resource owner %s, "Self-hosted runners: Read and write"):
+  Recommended, fine-grained, pre-filled (resource owner %s, "Self-hosted runners: Read and write"; choose a name):
     %s
   Or a classic token with scope "admin:org": https://github.com/settings/tokens/new
 For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Owner, t.Owner, TokenURL(t))
 	}
 
 	return fmt.Sprintf(`Create a personal access token for %s.
-  Recommended, fine-grained, pre-filled (resource owner %s, "Administration: Read and write"):
+  Recommended, fine-grained, pre-filled (resource owner %s, "Administration: Read and write"; choose a name):
     %s
     then, under "Repository access", choose "Only select repositories" and pick %s.
   Or a classic token with scope "repo": https://github.com/settings/tokens/new
 For stronger security use a GitHub App instead (see docs/github-authentication.md).`, t.Slug(), t.Owner, TokenURL(t), t.Repo)
 }
 
-// TokenURL returns GitHub's fine-grained token form pre-filled for t.
+// TokenURL returns GitHub's fine-grained token form pre-filled for t: the
+// resource owner, the expiry and the permission. The name is left for the user
+// to choose and the description is generic: nothing identifying is suggested.
 // Repository selection cannot be pre-filled (no documented parameter).
 func TokenURL(t config.Target) string {
-	name := "Baremetal " + t.Slug()
-	if len(name) > 40 { // GitHub's limit for the name parameter
-		name = name[:40]
-	}
-
 	q := url.Values{}
-	q.Set("name", name)
-	q.Set("description", "Baremetal: registers self-hosted runners for "+t.URL)
-	q.Set("target_name", t.Owner)
-	q.Set("expires_in", "366") // the maximum; an organization policy may lower it
+	q.Set("description", "Registers self-hosted GitHub Actions runners (Baremetal)")
+	q.Set("target_name", t.Owner) // required for organization permissions
+	q.Set("expires_in", "366")    // the maximum; an organization policy may lower it
 
 	if t.Scope == config.ScopeOrganization {
 		q.Set("organization_self_hosted_runners", "write")

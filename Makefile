@@ -8,9 +8,12 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE      ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS   := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
 
-.PHONY: all build test race cover lint vet fmt fmt-check vuln e2e tidy verify cross shell-test help
+.PHONY: all gates build test race cover lint vet fmt fmt-check vuln e2e tidy verify cross shell-test help
 
 all: fmt-check vet lint test
+
+gates: ## every CI gate, locally (run before pushing; see CLAUDE.md)
+	./scripts/gates.sh
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'

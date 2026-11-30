@@ -220,7 +220,7 @@ func (c *Controller) onExitedLocked(rs *runnerState, ev fleet.Event, now time.Ti
 	inst.ExitCode = &code
 
 	neverReady := inst.State == runner.Preparing || inst.State == runner.Starting || inst.State == runner.Reserved
-	requested := inst.State == runner.Stopping
+	requested := rs.stopRequested
 
 	switch {
 	case inst.Exec == runner.ExecTimeout: // already classified by the start-timeout path
@@ -434,6 +434,7 @@ func (c *Controller) maintain() []stop {
 			inst.Error = fmt.Sprintf("runner did not become ready within %s", c.cfg.StartTimeout)
 
 			if err := c.advance(inst, runner.Stopping, "start timeout"); err == nil {
+				rs.stopRequested = true
 				c.recordFailureLocked(inst.PoolID, inst.NodeID, now)
 				_ = c.store.FinishAttempt(context.Background(), inst.AttemptID, now, false, inst.Error)
 				c.persist(inst)

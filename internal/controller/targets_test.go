@@ -314,3 +314,43 @@ func TestReplayedTerminalEventsDoNotStopAnything(t *testing.T) {
 		t.Fatalf("a finished runner was stopped %d time(s) because of replayed events", n)
 	}
 }
+
+// A node report can announce that a runner exited before the exit event
+// arrives. That moves the runner to Stopping, but it was not a stop the
+// controller asked for: a job that finished normally must stay "completed".
+func TestReportBeforeExitEventKeepsCompletedOutcome(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+
+	sn := &scriptedNode{info: fleet.NodeInfo{ID: "s1", Name: "s1", OS: "linux", Arch: "amd64", Executors: []string{"native"},
+		Capacity: resources.Spec{CPU: resources.Cores(8), Memory: 32 * resources.GiB, Disk: 500 * resources.GiB}}}
+	pipe := fleet.NewPipe(sn)
+	sn.pipe = pipe
+
+	if err := h.c.AddNode(h.ctx, pipe); err != nil {
+		t.Fatal(err)
+	}
+
+	h.listener("pool-a").deliver(github.Message{Initial: true, Stats: stats(1)})
+
+	cmd := sn.nextStart(t)
+	for _, k := range []fleet.EventKind{fleet.EvPreparing, fleet.EvStarted, fleet.EvReady, fleet.EvRunning} {
+		pipe.Emit(fleet.Event{RunnerID: cmd.RunnerID, Kind: k})
+	}
+
+	h.waitState("pool-a", runner.Running, 1)
+
+	pipe.PushReport(fleet.Report{Runners: []fleet.RunnerStatus{{RunnerID: cmd.RunnerID, Phase: fleet.EvExited}}})
+	h.waitState("pool-a", runner.Stopping, 1)
+
+	pipe.Emit(fleet.Event{RunnerID: cmd.RunnerID, Kind: fleet.EvExited, ExitCode: 0})
+	pipe.Emit(fleet.Event{RunnerID: cmd.RunnerID, Kind: fleet.EvCleaned})
+
+	eventually(t, "runner finalized", func() bool { return h.active() == 0 })
+
+	r, err := h.store.GetRunner(context.Background(), cmd.RunnerID)
+	if err != nil || r.Exec != runner.ExecCompleted {
+		t.Fatalf("a job that exited on its own was classified %q (%v)", r.Exec, err)
+	}
+}
