@@ -109,7 +109,7 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 		return nil, err
 	}
 
-	if !sp.UserMode && sp.RunAs == "" {
+	if op == OpInstall && !sp.UserMode && sp.RunAs == "" {
 		return nil, fmt.Errorf("a LaunchDaemon needs --run-as <unprivileged user>: Baremetal does not run jobs as root by default")
 	}
 
@@ -127,6 +127,13 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 		acts := []Action{}
 		if sp.LogFile != "" {
 			acts = append(acts, Action{Kind: KindMkdir, Path: path.Dir(sp.LogFile), Mode: 0o700, Elevation: elev})
+		}
+
+		// A daemon runs as RunAs but is installed by root: hand the data
+		// directory (including a log directory root just created) to RunAs.
+		if !sp.UserMode && sp.DataDir != "" {
+			acts = append(acts, Action{Kind: KindExec, Desc: "give the data directory to " + sp.RunAs,
+				Argv: []string{"chown", "-R", sp.RunAs, sp.DataDir}, Elevation: elev})
 		}
 
 		acts = append(acts,
@@ -195,9 +202,16 @@ func (l *launchd) Status(ctx context.Context, r Runner, sp Spec) (Status, error)
 		return ParseLaunchctlPrint(string(out)), nil
 	}
 
-	// Not loaded. Installed means the plist exists on disk.
+	// Not loaded. Installed means the plist exists on disk; launchd loads it
+	// (RunAtLoad) at the next login for an agent, at boot for a daemon.
 	if fileExists(l.plistPath(sp)) {
-		return Status{State: StateStopped, Installed: true, Detail: "installed but not loaded"}, nil
+		when := "at the next login"
+		if !sp.UserMode {
+			when = "at boot"
+		}
+
+		return Status{State: StateStopped, Installed: true, Enabled: true,
+			Detail: "installed, not loaded yet: launchd starts it " + when + "; `baremetal service start` starts it now"}, nil
 	}
 
 	return Status{State: StateNotInstalled}, nil

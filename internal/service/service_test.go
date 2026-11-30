@@ -656,3 +656,41 @@ func TestExecRunner(t *testing.T) {
 		t.Fatalf("%q %v (arguments must not be shell-interpreted)", out, err)
 	}
 }
+
+func TestLaunchDaemonOwnershipAndControl(t *testing.T) {
+	t.Parallel()
+
+	m, _ := New("darwin", Options{Home: "/Users/admin", UID: 0})
+	sp := baseSpec()
+	sp.UserMode, sp.RunAs, sp.DataDir = false, "ci", "/Users/ci/Library/Application Support/Baremetal"
+	sp.LogFile = sp.DataDir + "/logs/launchd.log"
+
+	acts, err := m.Plan(OpInstall, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := false
+
+	for _, a := range acts {
+		if a.Kind == KindExec && strings.Join(a.Argv, " ") == "chown -R ci "+sp.DataDir {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatalf("the daemon's data directory must be handed to the run-as account: %+v", acts)
+	}
+
+	// Controlling an installed daemon does not need --run-as again.
+	sp.RunAs = ""
+	for _, op := range []Op{OpStart, OpStop, OpRestart, OpUninstall} {
+		if _, err := m.Plan(op, sp); err != nil {
+			t.Errorf("%s without --run-as: %v", op, err)
+		}
+	}
+
+	if _, err := m.Plan(OpInstall, sp); err == nil {
+		t.Error("installing a daemon without --run-as must be refused")
+	}
+}

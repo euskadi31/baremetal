@@ -101,6 +101,10 @@ func (b Bytes) Human() string {
 
 	for _, u := range units {
 		if b >= u.size {
+			if b%u.size == 0 {
+				return strconv.FormatInt(int64(b/u.size), 10) + u.name
+			}
+
 			return strconv.FormatFloat(float64(b)/float64(u.size), 'f', 1, 64) + u.name
 		}
 	}

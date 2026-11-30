@@ -314,3 +314,40 @@ func TestHumanAge(t *testing.T) {
 		t.Error("zero time")
 	}
 }
+
+func TestStatusShowsReadableSizes(t *testing.T) {
+	env := newCLIEnv(t, true)
+
+	st := controller.Status{Version: "v1", UpdatedAt: time.Now(), GitHubURL: "https://github.com/o/r", Nodes: []controller.NodeStatus{{
+		ID: "n1", Name: "homelab", OS: "linux", Arch: "amd64", Connected: true,
+		Capacity: resources.Spec{CPU: resources.Cores(3), Memory: 29594632 * resources.KiB, Disk: 12473712 * resources.KiB},
+		Reserved: resources.Spec{CPU: resources.Cores(1), Memory: 6 * resources.GiB, Disk: 4 * resources.GiB},
+	}}}
+	raw, _ := json.Marshal(st)
+	_ = env.store.SetMeta(context.Background(), controller.StatusMetaKey, string(raw))
+
+	out, err := runCLI(t, "status")
+	if err != nil || !strings.Contains(out, "6GiB/28.2GiB") || !strings.Contains(out, "4GiB/11.9GiB") || strings.Contains(out, "KiB") {
+		t.Fatalf("sizes must be readable:\n%s %v", out, err)
+	}
+
+	// JSON keeps exact values.
+	out, err = runCLI(t, "status", "--json")
+	if err != nil || !strings.Contains(out, "29594632KiB") {
+		t.Fatalf("JSON must stay exact:\n%s %v", out, err)
+	}
+}
+
+func TestConfigSetsDataDir(t *testing.T) {
+	dir := t.TempDir()
+
+	explicit := filepath.Join(dir, "a.yaml")
+	_ = os.WriteFile(explicit, []byte("mode: agent\ndata_dir: /srv/bm\n"), 0o600)
+
+	implicit := filepath.Join(dir, "b.yaml")
+	_ = os.WriteFile(implicit, []byte("mode: agent\n"), 0o600)
+
+	if !configSetsDataDir(explicit) || configSetsDataDir(implicit) || configSetsDataDir(filepath.Join(dir, "missing.yaml")) {
+		t.Fatal("data_dir detection is wrong")
+	}
+}

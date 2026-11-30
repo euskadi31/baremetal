@@ -246,10 +246,7 @@ func checkDataDir(env DoctorEnv) []CheckResult {
 		need = max(need, p.Runner.Disk)
 	}
 
-	reserve := cfg.Node.Reserve.Disk
-	if reserve == 0 {
-		reserve = 20 * resources.GiB
-	}
+	reserve := cfg.Node.EffectiveReserve(resources.Host{DiskFree: free}).Disk
 
 	switch {
 	case free < resources.GiB:

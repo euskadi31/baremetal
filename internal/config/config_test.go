@@ -305,6 +305,20 @@ func TestEffectiveReserve(t *testing.T) {
 		t.Fatalf("small: %+v", r)
 	}
 
+	// Automatic disk reserve: 20 GiB, at most a fifth of the free disk, at least 1 GiB.
+	for free, want := range map[resources.Bytes]resources.Bytes{
+		500 * resources.GiB: 20 * resources.GiB,
+		14 * resources.GiB:  14 * resources.GiB / 5,
+		2 * resources.GiB:   resources.GiB,
+	} {
+		h := big
+		h.DiskFree = free
+
+		if got := (NodeConfig{}).EffectiveReserve(h).Disk; got != want {
+			t.Errorf("free %s: reserve %s, want %s", free, got, want)
+		}
+	}
+
 	r = NodeConfig{Reserve: resources.Reserve{CPU: 3000, Memory: 3 * resources.GiB, Disk: GiB5}}.EffectiveReserve(big)
 	if r.CPU != 3000 || r.Memory != 3*resources.GiB || r.Disk != GiB5 {
 		t.Fatalf("explicit values must win: %+v", r)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/executor"
@@ -68,6 +69,8 @@ func (c *Controller) AddNode(ctx context.Context, link fleet.Link) error {
 
 	c.log.Info("node connected", "node", info.ID, "name", info.Name, "os", info.OS, "arch", info.Arch,
 		"executors", info.Executors, "cpu", info.Capacity.CPU, "memory", info.Capacity.Memory, "disk", info.Capacity.Disk)
+
+	c.warnUnusableNode(info)
 
 	c.wg.Add(1)
 
@@ -496,4 +499,21 @@ func alive(k fleet.EventKind) bool {
 	}
 
 	return false
+}
+
+// warnUnusableNode logs, for every pool this node could serve (same OS and
+// architecture, executor available), whether one runner fits in what the node
+// offers. A node offering too little (often a disk smaller than the host
+// reserve) would otherwise silently never receive work.
+func (c *Controller) warnUnusableNode(info fleet.NodeInfo) {
+	for _, p := range c.pools {
+		if p.cfg.OS != info.OS || p.cfg.Arch != info.Arch || !slices.Contains(info.Executors, p.cfg.Executor) {
+			continue
+		}
+
+		if !info.Capacity.Fits(p.cfg.Runner) {
+			c.log.Warn("node cannot host a single runner of this pool: lower the pool's per-runner reservation or the node's reserve (node.reserve), or free resources",
+				"node", info.Name, "pool", p.cfg.Name, "needs", p.cfg.Runner, "offers", info.Capacity)
+		}
+	}
 }

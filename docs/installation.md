@@ -67,7 +67,7 @@ the command says why and stops.
 | OS | Default (non-root user) | Machine-wide | Files / objects created |
 |---|---|---|---|
 | Linux | `systemd --user` unit (+ `loginctl enable-linger` so it survives logout/boot) | `--system`: system unit running as the unprivileged `baremetal` account (created if missing) | `~/.config/systemd/user/baremetal.service` or `/etc/systemd/system/baremetal.service`; the `baremetal` account and its data directory |
-| macOS | **LaunchAgent** in your login session (needed for Xcode, Simulator, login keychain) | `--daemon`: LaunchDaemon (needs root and `--run-as`; cannot run every Xcode workload) | `~/Library/LaunchAgents/tools.baremetal.baremetal.plist` or `/Library/LaunchDaemons/tools.baremetal.baremetal.plist` |
+| macOS | **LaunchAgent** in your login session (needed for Xcode, Simulator, login keychain); starts at login, so enable automatic login for a headless Mac | `--daemon`: LaunchDaemon, starts at boot without a session (install with `sudo ... --daemon --run-as <user> --config <that user's config>`; cannot run every Xcode workload) | `~/Library/LaunchAgents/tools.baremetal.baremetal.plist` or `/Library/LaunchDaemons/tools.baremetal.baremetal.plist` |
 | Windows | Windows service via the Service Control Manager (needs an elevated prompt) | - | service `baremetal`, running as the unprivileged virtual account `NT SERVICE\baremetal` |
 
 Every service: starts automatically (boot for system scopes, login for user scopes), stops

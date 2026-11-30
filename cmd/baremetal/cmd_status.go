@@ -184,7 +184,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 		}
 
 		fmt.Fprintf(tw, "  %s\t%s/%s\t%s\t%d\t%s/%s\t%s/%s\t%s/%s\n", n.Name, n.OS, n.Arch, ns, n.Runners,
-			n.Reserved.CPU, n.Capacity.CPU, n.Reserved.Memory, n.Capacity.Memory, n.Reserved.Disk, n.Capacity.Disk)
+			n.Reserved.CPU, n.Capacity.CPU, n.Reserved.Memory.Human(), n.Capacity.Memory.Human(), n.Reserved.Disk.Human(), n.Capacity.Disk.Human())
 	}
 
 	_ = tw.Flush()
@@ -267,7 +267,7 @@ func newNodesCmd(gf *globalFlags) *cobra.Command {
 				}
 
 				fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.OS, n.Arch, strings.Join(n.Executors, ","),
-					state, runners, n.Capacity.CPU, n.Capacity.Memory, n.Capacity.Disk, humanAge(n.LastSeen))
+					state, runners, n.Capacity.CPU, n.Capacity.Memory.Human(), n.Capacity.Disk.Human(), humanAge(n.LastSeen))
 			}
 
 			return tw.Flush()

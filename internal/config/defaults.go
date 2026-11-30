@@ -201,7 +201,9 @@ func TargetTokenFile(dataDir, target string) string {
 
 // EffectiveReserve resolves zero ("automatic") reserve fields against the
 // detected host. Defaults are conservative: leave one core (or a quarter of
-// small hosts), 2 GiB of memory (1 GiB below 8 GiB) and 20 GiB of disk.
+// small hosts), 2 GiB of memory (1 GiB below 8 GiB) and 20 GiB of disk, but
+// never more than a fifth of the free disk (at least 1 GiB): a fixed 20 GiB
+// would leave a small disk offering nothing to runners.
 func (n NodeConfig) EffectiveReserve(h resources.Host) resources.Reserve {
 	r := n.Reserve
 
@@ -221,6 +223,9 @@ func (n NodeConfig) EffectiveReserve(h resources.Host) resources.Reserve {
 
 	if r.Disk == 0 {
 		r.Disk = 20 * resources.GiB
+		if h.DiskFree > 0 {
+			r.Disk = min(r.Disk, max(h.DiskFree/5, resources.GiB))
+		}
 	}
 
 	return r

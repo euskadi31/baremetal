@@ -6,6 +6,20 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-30
+
+### Fixed
+
+* macOS LaunchDaemon: the data directory comes from the `--config` file (not root's home under `sudo`), the daemon
+  gets that account's `HOME` and `BAREMETAL_DATA_DIR`, and the data directory is handed to the `--run-as` account.
+  Starting, stopping or removing an installed daemon no longer requires `--run-as`.
+* `service status` reports autostart correctly for a service that is installed but not loaded yet, and says when
+  launchd will start it.
+* The automatic disk reserve is at most a fifth of the free disk: a fixed 20 GiB left small disks offering nothing
+  to runners, so jobs waited forever. The controller now logs a warning when a node cannot host a single runner of
+  a pool it could serve.
+* `status` and `nodes list` show memory and disk in readable units (`28.2GiB`); JSON output stays exact.
+
 ## [0.1.1] - 2026-11-30
 
 ### Fixed

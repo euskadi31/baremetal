@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/euskadi31/baremetal/internal/config"
 	"github.com/euskadi31/baremetal/internal/service"
@@ -142,9 +143,27 @@ func newServiceCtx(gf *globalFlags, f scopeFlags) (*serviceCtx, *config.Config, 
 		dataDir, grace = cfg.DataDir, cfg.Runner.StopGrace.Std()
 	}
 
+	daemon := runtime.GOOS == "darwin" && !um && f.runAs != ""
+	if daemon && !configSetsDataDir(cfgPath) {
+		// Under sudo the default data directory is root's. The daemon runs as
+		// --run-as and the configuration lives in its data directory.
+		if abs, err := filepath.Abs(cfgPath); err == nil {
+			dataDir = filepath.Dir(abs)
+		}
+	}
+
 	sp, err := buildServiceSpec(f, um, cfgPath, dataDir, grace)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if daemon {
+		// launchd gives a daemon neither the account's HOME nor Baremetal's
+		// data directory: set both so it resolves the same paths as `join`.
+		sp.Env = map[string]string{"BAREMETAL_DATA_DIR": dataDir}
+		if u, err := user.Lookup(f.runAs); err == nil && u.HomeDir != "" {
+			sp.Env["HOME"] = u.HomeDir
+		}
 	}
 
 	return &serviceCtx{mgr: mgr, spec: sp, userMode: um}, cfg, nil
@@ -274,6 +293,10 @@ func newServiceStatusCmd(gf *globalFlags) *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout())
 
+			if st.Detail != "" && st.State != service.StateRunning {
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", st.Detail)
+			}
+
 			if st.State == service.StateNotInstalled {
 				return withCode(exitNotReady, errors.New("service is not installed: run `baremetal service install`"))
 			}
@@ -326,4 +349,22 @@ func installServiceFor(ctx context.Context, _ *globalFlags, f scopeFlags, cfg *c
 	}
 
 	return nil
+}
+
+// configSetsDataDir reports whether the configuration file names data_dir
+// explicitly (otherwise it depends on the user who reads it).
+func configSetsDataDir(path string) bool {
+	raw, err := os.ReadFile(path) //nolint:gosec // operator-chosen config path
+	if err != nil {
+		return false
+	}
+
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false
+	}
+
+	v, ok := doc["data_dir"].(string)
+
+	return ok && v != ""
 }

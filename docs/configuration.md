@@ -143,12 +143,14 @@ recorded under the old name are adopted by the renamed pool (matched by scale se
 | `labels` | - | Free-form labels matched by pool `node_selector`. |
 | `reserve.cpu` | auto | Withheld from runners. Auto: 1 core (a quarter of the cores on hosts with 2 or fewer). |
 | `reserve.memory` | auto | Auto: 2 GiB (1 GiB below 8 GiB RAM). |
-| `reserve.disk` | auto | Auto: 20 GiB. |
+| `reserve.disk` | auto | Auto: 20 GiB, but at most a fifth of the free disk (at least 1 GiB). `0` means auto, not "none". |
 | `max_runners` | `0` | Extra cap on concurrent runners on this node; `0` = bounded only by resources. |
 | `cpu_overcommit` | `0` | `0` or `>= 1`. A value above 1 **explicitly** allows logical CPU overcommit (e.g. `1.5`). Memory and disk are never overcommitted. |
 | `work_dir` | `<data_dir>/work` | One directory per runner; wiped after every runner. |
 
-What a node offers = detected CPU/memory minus `reserve`, and free disk minus `reserve.disk`.
+What a node offers = detected CPU/memory minus `reserve`, and free disk minus `reserve.disk`. When a node cannot
+host a single runner of a pool it could otherwise serve, the controller logs a warning naming what the pool needs
+and what the node offers (`baremetal status` then shows little or no free capacity for it).
 
 ### `pools[]` - one GitHub runner scale set each
 

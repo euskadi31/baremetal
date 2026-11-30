@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -352,5 +353,36 @@ func TestReportBeforeExitEventKeepsCompletedOutcome(t *testing.T) {
 	r, err := h.store.GetRunner(context.Background(), cmd.RunnerID)
 	if err != nil || r.Exec != runner.ExecCompleted {
 		t.Fatalf("a job that exited on its own was classified %q (%v)", r.Exec, err)
+	}
+}
+
+func TestWarnsWhenNodeCannotHostAnyRunner(t *testing.T) {
+	t.Parallel()
+
+	var buf strings.Builder
+
+	c, err := New(Config{Pools: []config.Pool{testPool("pool-a", 2)}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info := fleet.NodeInfo{Name: "small", OS: "linux", Arch: "amd64", Executors: []string{"native"},
+		Capacity: resources.Spec{CPU: resources.Cores(3), Memory: 28 * resources.GiB}} // no disk left
+	c.warnUnusableNode(info)
+
+	if !strings.Contains(buf.String(), "cannot host a single runner") || !strings.Contains(buf.String(), "pool=pool-a") {
+		t.Fatalf("expected a warning, got: %s", buf.String())
+	}
+
+	buf.Reset()
+	info.Capacity.Disk = 100 * resources.GiB
+	c.warnUnusableNode(info)
+
+	info.OS = "darwin" // a node of another platform is not this pool's concern
+	info.Capacity.Disk = 0
+	c.warnUnusableNode(info)
+
+	if buf.Len() != 0 {
+		t.Fatalf("unexpected warning: %s", buf.String())
 	}
 }

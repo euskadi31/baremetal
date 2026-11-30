@@ -180,9 +180,12 @@ func TestBytesHuman(t *testing.T) {
 	for in, want := range map[Bytes]string{
 		31691784 * KiB: "30.2GiB",
 		15289592 * KiB: "14.6GiB",
-		512 * MiB:      "512.0MiB",
-		2 * TiB:        "2.0TiB",
+		512 * MiB:      "512MiB",
+		2 * TiB:        "2TiB",
+		6 * GiB:        "6GiB",
+		1536 * MiB:     "1.5GiB",
 		100:            "100B",
+		0:              "0B",
 	} {
 		if got := in.Human(); got != want {
 			t.Errorf("Human(%d) = %q, want %q", int64(in), got, want)

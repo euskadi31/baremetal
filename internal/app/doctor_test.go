@@ -188,7 +188,8 @@ func TestDoctorDataDirAndDisk(t *testing.T) {
 			e.DiskFree = func(string) (resources.Bytes, error) { return resources.MiB * 100, nil }
 		}, "disk space", StatusFail},
 		{"disk below reserve", func(e *DoctorEnv) {
-			e.DiskFree = func(string) (resources.Bytes, error) { return 30 * resources.GiB, nil }
+			// A 20GiB runner plus the automatic reserve (a fifth of 22GiB) does not fit.
+			e.DiskFree = func(string) (resources.Bytes, error) { return 22 * resources.GiB, nil }
 		}, "disk space", StatusWarn},
 		{"disk probe error", func(e *DoctorEnv) {
 			e.DiskFree = func(string) (resources.Bytes, error) { return 0, errors.New("statfs") }
