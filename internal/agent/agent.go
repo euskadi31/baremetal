@@ -58,6 +58,11 @@ type Config struct {
 	MinFreeDisk resources.Bytes
 
 	CleanupBackoff backoff.Policy
+	// Caches are shared cache directories kept under a size by deleting their
+	// least recently used files, after jobs and every TrimInterval.
+	Caches       []CacheLimit
+	TrimInterval time.Duration
+	trimGap      time.Duration // minimum time between two trims (tests shorten it)
 	// DiskFree reports free bytes for the work volume; defaults to host detection.
 	DiskFree func(path string) (resources.Bytes, error)
 	Version  string
@@ -75,6 +80,9 @@ type Agent struct {
 
 	mu      sync.Mutex
 	runners map[string]*local
+
+	trimKick chan struct{}      // nil without configured caches
+	trimStop context.CancelFunc // interrupts an idle-time trim; guarded by mu
 }
 
 type local struct {
@@ -114,6 +122,14 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		cfg.DiskFree = resources.DiskFree
 	}
 
+	if cfg.TrimInterval == 0 {
+		cfg.TrimInterval = defaultTrimInterval
+	}
+
+	if cfg.trimGap == 0 {
+		cfg.trimGap = defaultTrimGap
+	}
+
 	if err := os.MkdirAll(cfg.WorkRoot, 0o700); err != nil {
 		return nil, fmt.Errorf("create work root: %w", err)
 	}
@@ -137,6 +153,12 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	a.info = fleet.NodeInfo{
 		ID: cfg.NodeID, Name: cfg.Name, OS: cfg.Host.OS, Arch: cfg.Host.Arch, Executors: names, Labels: cfg.Labels,
 		Capacity: cfg.Host.Offerable(cfg.Reserve), MaxRunners: cfg.MaxRunners, CPUOvercommit: cfg.CPUOvercommit, Version: cfg.Version,
+	}
+
+	if len(cfg.Caches) > 0 {
+		a.trimKick = make(chan struct{}, 1)
+
+		go a.trimLoop(ctx)
 	}
 
 	return a, nil
@@ -241,6 +263,7 @@ func (a *Agent) start(req fleet.StartRunner) error {
 	ctx, cancel := context.WithCancel(a.baseCtx)
 	l := &local{id: req.RunnerID, phase: fleet.EvPreparing, cancel: cancel, disk: req.Resources.Disk}
 	a.runners[req.RunnerID] = l
+	a.interruptTrimLocked()
 	a.mu.Unlock()
 
 	a.wg.Add(1)
@@ -422,6 +445,8 @@ func (a *Agent) forget(l *local) {
 	a.mu.Lock()
 	delete(a.runners, l.id)
 	a.mu.Unlock()
+
+	a.kickTrim()
 }
 
 func (a *Agent) provision(ctx context.Context, l *local, ex executor.Executor, req fleet.StartRunner, dir string, log *slog.Logger) (executor.Process, io.Closer, error) {

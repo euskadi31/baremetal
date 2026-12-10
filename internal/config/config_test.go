@@ -424,6 +424,63 @@ func TestValidateExecutorSettings(t *testing.T) {
 	}
 }
 
+func TestValidateCacheLimits(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	c := mustParse(t, validYAML)
+	c.DataDir = filepath.Join(base, "bm")
+	c.Node.WorkDir = filepath.Join(c.DataDir, "work")
+	c.Runner.CacheDir = filepath.Join(c.DataDir, "cache", "runner")
+
+	cacheDir := filepath.Join(base, "caches", "belza-ci")
+	c.Cache.Limits = []CacheLimit{{Path: cacheDir, MaxSize: 60 * resources.GiB}}
+
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	root := filepath.VolumeName(base) + string(filepath.Separator)
+
+	for _, tc := range []struct {
+		limit CacheLimit
+		want  string
+	}{
+		{CacheLimit{Path: cacheDir}, "positive size"},
+		{CacheLimit{Path: "caches", MaxSize: resources.GiB}, "absolute path"},
+		{CacheLimit{Path: root, MaxSize: resources.GiB}, "root of a file system"},
+		{CacheLimit{Path: filepath.Join(c.Node.WorkDir, "x"), MaxSize: resources.GiB}, "inside node.work_dir"},
+		{CacheLimit{Path: base, MaxSize: resources.GiB}, "contains data_dir"},
+	} {
+		c.Cache.Limits = []CacheLimit{tc.limit}
+
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: want %q, got %v", tc.limit, tc.want, err)
+		}
+	}
+
+	c.Cache.Limits = []CacheLimit{{Path: cacheDir, MaxSize: resources.GiB}, {Path: cacheDir + string(filepath.Separator), MaxSize: resources.GiB}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "listed twice") {
+		t.Errorf("duplicate: %v", err)
+	}
+
+	if home, err := os.UserHomeDir(); err == nil {
+		c.Cache.Limits = []CacheLimit{{Path: home, MaxSize: resources.GiB}}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "home directory") {
+			t.Errorf("home: %v", err)
+		}
+	}
+}
+
+func TestCacheLimitsYAML(t *testing.T) {
+	t.Parallel()
+
+	c := mustParse(t, validYAML+"cache:\n  limits:\n    - path: /var/cache/belza\n      max_size: 60GiB\n")
+	if len(c.Cache.Limits) != 1 || c.Cache.Limits[0].Path != "/var/cache/belza" || c.Cache.Limits[0].MaxSize != 60*resources.GiB {
+		t.Fatalf("%+v", c.Cache.Limits)
+	}
+}
+
 func TestContainerDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 

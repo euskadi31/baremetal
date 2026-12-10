@@ -220,6 +220,15 @@ type SecurityConfig struct {
 // CacheConfig lists persistent directories that cleanup must never delete.
 type CacheConfig struct {
 	PersistentPaths []string `yaml:"persistent_paths"`
+	// Limits keep shared caches on this machine (build caches reused from one
+	// job to the next) under a size, by deleting their least recently used files.
+	Limits []CacheLimit `yaml:"limits"`
+}
+
+// CacheLimit bounds one cache directory.
+type CacheLimit struct {
+	Path    string          `yaml:"path"`
+	MaxSize resources.Bytes `yaml:"max_size"`
 }
 
 // ObservabilityConfig configures optional telemetry.

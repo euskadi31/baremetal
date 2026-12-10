@@ -76,7 +76,11 @@ linux_gates() {
     -e STRESS="$STRESS" -e FLAKY="$FLAKY" "golang:$GO_VERSION" sh -ec '
       apt-get -qq update >/dev/null 2>&1 && apt-get -qq install -y dash >/dev/null 2>&1 || true
       useradd -m ci 2>/dev/null || true
-      cp -r /src /home/ci/src && chown -R ci /home/ci/src
+      cp -r /src /home/ci/src
+      # The host may rewrite .git/index during the copy (an editor refreshing
+      # git status): rebuild it, or go cannot stamp VCS info into test binaries.
+      git -C /home/ci/src status >/dev/null 2>&1 || { rm -f /home/ci/src/.git/index /home/ci/src/.git/index.lock; git -C /home/ci/src read-tree HEAD; }
+      chown -R ci /home/ci/src
       echo "== linux, non-root: go test -race (CI unit/race job)"
       su ci -c "cd /home/ci/src && GOMODCACHE=/go/pkg/mod GOCACHE=/home/ci/.cache GOFLAGS=-mod=readonly /usr/local/go/bin/go test -race -count=1 ./..."
       echo "== linux, non-root: coverage thresholds"

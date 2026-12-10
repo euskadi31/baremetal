@@ -149,12 +149,17 @@ func AgentConfig(cfg *config.Config, bi BuildInfo, log *slog.Logger) (agent.Conf
 		return agent.Config{}, err
 	}
 
+	caches := make([]agent.CacheLimit, 0, len(cfg.Cache.Limits))
+	for _, l := range cfg.Cache.Limits {
+		caches = append(caches, agent.CacheLimit{Path: l.Path, MaxSize: l.MaxSize})
+	}
+
 	return agent.Config{
 		NodeID: NodeID(cfg.Node.Name), Name: cfg.Node.Name, WorkRoot: cfg.Node.WorkDir, DiagDir: DiagDir(cfg),
 		Host: host, Reserve: cfg.Node.EffectiveReserve(host), MaxRunners: cfg.Node.MaxRunners, CPUOvercommit: cfg.Node.CPUOvercommit,
 		Labels: cfg.Node.Labels, Executors: Executors(cfg), Dist: runner.NewCache(cfg.Runner.CacheDir),
 		StopGrace: cfg.Runner.StopGrace.Std(), ReadyFallback: 20 * time.Second, MinFreeDisk: resources.GiB,
-		Version: bi.Version, Logger: log,
+		Caches: caches, Version: bi.Version, Logger: log,
 	}, nil
 }
 

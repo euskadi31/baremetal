@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -670,4 +671,139 @@ func TestEarlyReadyKeepsSequenceOrdered(t *testing.T) {
 	if !slices.Equal(got, want) || l.phase != fleet.EvRunning {
 		t.Fatalf("events %v (phase %s), want %v", got, l.phase, want)
 	}
+}
+
+// fillCache writes n files of 100 bytes last used age ago.
+func fillCache(t *testing.T, dir, prefix string, n int, age time.Duration) {
+	t.Helper()
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Now().Add(-age)
+
+	for i := range n {
+		p := filepath.Join(dir, prefix+strconv.Itoa(i))
+		if err := os.WriteFile(p, make([]byte, 100), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func cacheSize(t *testing.T, dir string) int64 {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var n int64
+
+	for _, e := range entries {
+		info, err := e.Info()
+		if err == nil {
+			n += info.Size()
+		}
+	}
+
+	return n
+}
+
+func waitCacheSize(t *testing.T, dir string, atMost int64) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for cacheSize(t, dir) > atMost {
+		if time.Now().After(deadline) {
+			t.Fatalf("cache still holds %d bytes, want at most %d", cacheSize(t, dir), atMost)
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestCachesAreTrimmedAtStartAndAfterJobs(t *testing.T) {
+	t.Parallel()
+
+	cache := filepath.Join(t.TempDir(), "cache")
+	fillCache(t, cache, "old", 5, 3*time.Hour)
+
+	h := newHarness(t, func(c *Config) {
+		c.Caches = []CacheLimit{{Path: cache, MaxSize: 300}}
+		c.TrimInterval = time.Hour // only the start and the end of jobs trigger a trim here
+		c.trimGap = time.Millisecond
+	})
+
+	waitCacheSize(t, cache, 270) // 500 bytes against 300: back to 90% of the limit
+
+	fillCache(t, cache, "more", 5, 2*time.Hour)
+
+	if err := h.a.Handle(context.Background(), start("r1")); err != nil {
+		t.Fatal(err)
+	}
+
+	h.col.wait(t, "r1", fleet.EvCleaned)
+	waitCacheSize(t, cache, 270)
+}
+
+func TestCacheTrimKeepsRecentFilesWhileJobsRun(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil)
+	cache := filepath.Join(t.TempDir(), "cache")
+	h.a.cfg.Caches = []CacheLimit{{Path: cache, MaxSize: 50}} // set after New: no background loop
+
+	fillCache(t, cache, "old", 1, 3*time.Hour)
+	fillCache(t, cache, "recent", 1, 10*time.Minute)
+
+	h.a.mu.Lock()
+	h.a.runners["busy"] = &local{id: "busy"}
+	h.a.mu.Unlock()
+
+	h.a.trimCaches(context.Background())
+
+	if _, err := os.Stat(filepath.Join(cache, "old0")); !os.IsNotExist(err) {
+		t.Fatal("an old file survived")
+	}
+
+	if _, err := os.Stat(filepath.Join(cache, "recent0")); err != nil {
+		t.Fatal("a file used in the last hour was deleted while a job runs")
+	}
+
+	h.a.mu.Lock()
+	delete(h.a.runners, "busy")
+	h.a.mu.Unlock()
+
+	h.a.trimCaches(context.Background())
+
+	if cacheSize(t, cache) != 0 {
+		t.Fatal("an idle machine keeps its cache over the limit")
+	}
+}
+
+func TestStartingRunnerInterruptsIdleTrim(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil)
+	ctx, stop := context.WithCancel(context.Background())
+
+	h.a.mu.Lock()
+	h.a.trimStop = stop
+	h.a.mu.Unlock()
+
+	if err := h.a.Handle(context.Background(), start("r1")); err != nil {
+		t.Fatal(err)
+	}
+
+	if ctx.Err() == nil {
+		t.Fatal("an idle-time trim kept running while a runner starts")
+	}
+
+	h.col.wait(t, "r1", fleet.EvCleaned)
 }

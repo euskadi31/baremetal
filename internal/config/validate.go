@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -275,6 +276,55 @@ func (c *Config) validateExecutors(v *validator) {
 
 		if c.Node.WorkDir != "" && insideDir(p, c.Node.WorkDir) {
 			v.add(fmt.Sprintf("cache.persistent_paths[%d]", i), "%q is inside node.work_dir, which is wiped after every job; choose a path outside %q", p, c.Node.WorkDir)
+		}
+	}
+
+	c.validateCacheLimits(v)
+}
+
+// validateCacheLimits refuses limits that could delete more than a cache:
+// trimming deletes files, so the path must be a dedicated cache directory.
+func (c *Config) validateCacheLimits(v *validator) {
+	seen := map[string]bool{}
+
+	for i, l := range c.Cache.Limits {
+		key := fmt.Sprintf("cache.limits[%d]", i)
+
+		if l.MaxSize <= 0 {
+			v.add(key+".max_size", "must be a positive size (e.g. 50GiB)")
+		}
+
+		if l.Path == "" || !filepath.IsAbs(l.Path) {
+			v.add(key+".path", "must be an absolute path (got %q)", l.Path)
+
+			continue
+		}
+
+		p := filepath.Clean(l.Path)
+		if filepath.Dir(p) == p {
+			v.add(key+".path", "%q is the root of a file system; name the cache directory itself", l.Path)
+
+			continue
+		}
+
+		if seen[p] {
+			v.add(key+".path", "%q is listed twice", l.Path)
+		}
+
+		seen[p] = true
+
+		for _, own := range [][2]string{{"data_dir", c.DataDir}, {"node.work_dir", c.Node.WorkDir}, {"runner.cache_dir", c.Runner.CacheDir}} {
+			switch name, dir := own[0], own[1]; {
+			case dir == "":
+			case insideDir(p, dir):
+				v.add(key+".path", "%q is inside %s, which Baremetal manages itself", l.Path, name)
+			case insideDir(dir, p):
+				v.add(key+".path", "%q contains %s (%s): trimming it would delete Baremetal's own files", l.Path, name, dir)
+			}
+		}
+
+		if home, err := os.UserHomeDir(); err == nil && insideDir(home, p) {
+			v.add(key+".path", "%q contains the home directory %s; name the cache directory itself", l.Path, home)
 		}
 	}
 }

@@ -214,6 +214,36 @@ See [executors.md](executors.md) for what each executor does and does not isolat
 | Key | Notes |
 |---|---|
 | `persistent_paths` | Directories cleanup must never delete (shared toolchains, build caches). Must live **outside** `node.work_dir` (validated). |
+| `limits` | Shared caches of this machine kept under a size: a list of `{path, max_size}`. See below. |
+
+Everything a job writes inside its runner directory (workspace, `HOME`, `TMPDIR`) is deleted when the job ends. Caches
+your workflows keep elsewhere on purpose, to be reused by the next jobs (a Bazel disk or repository cache,
+`~/Library/Caches/<tool>`, Xcode's `DerivedData`, ...), are not: they grow until the disk is full. `cache.limits`
+bounds them without wiping them:
+
+```yaml
+cache:
+  limits:
+    - path: /Users/ci/Library/Caches/belza-ci
+      max_size: 60GiB
+    - path: /Users/ci/Library/Developer/Xcode/DerivedData
+      max_size: 30GiB
+```
+
+The agent measures each directory when it starts, after every job and every 15 minutes. Over `max_size`, it deletes
+the files used least recently (access or modification time, whichever is later) until the directory is back to 90% of
+`max_size`. The cache stays warm: what recent builds use is kept.
+
+* With no job running on the machine, any file may go; a runner starting meanwhile interrupts the trim.
+* While jobs run, files used in the last hour are kept (a build may be about to read them), so a busy cache can stay
+  over its limit until the machine is idle. The log says so.
+* Only files are deleted, never directories, and symbolic links are deleted without following them.
+* The path must be a dedicated cache directory: trimming deletes its files. It must be absolute, and must neither be a
+  file system root, contain your home directory, nor contain or sit inside `data_dir`, `node.work_dir` or
+  `runner.cache_dir` (validated).
+* The setting belongs to the machine: on a fleet, put it in the configuration of the node that holds the cache.
+* Tools that keep an index of their cache (Bazel's disk cache, `ccache`, `sccache`, Gradle) treat a deleted entry as a
+  miss. A tool that requires its whole cache to be present is better bounded by its own options.
 
 ### `observability`
 
@@ -251,6 +281,7 @@ CLI flags win over environment variables (`--config`, `run --mode`, ...).
 * `node.cpu_overcommit` is `0` or `>= 1`; reserves and caps not negative.
 * `controller.listen`, `observability.metrics_listen` must be `host:port`.
 * `cache.persistent_paths` must not be inside `node.work_dir`.
+* `cache.limits[]`: an absolute, dedicated cache directory listed once, with a positive `max_size`.
 * `executors.user.account` required (and unprivileged) when a pool uses the `user` executor.
 
 ## Versioning and migration

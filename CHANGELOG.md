@@ -6,6 +6,15 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-10
+
+### Added
+
+* `cache.limits` keeps the shared caches of a machine (a Bazel disk cache, `~/Library/Caches/<tool>`, Xcode's
+  `DerivedData`, ...) under a size: after every job and every 15 minutes, the agent deletes their least recently used
+  files until they are back under the limit, instead of letting them fill the disk or wiping them. While jobs run,
+  files used in the last hour are kept.
+
 ### Changed
 
 * `join` installs and starts the OS service, like `init`: a machine joins a fleet with the single line printed by
