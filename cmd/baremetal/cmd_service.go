@@ -32,7 +32,7 @@ type scopeFlags struct {
 func (f *scopeFlags) bind(c *cobra.Command) {
 	c.Flags().BoolVar(&f.user, "user", false, "per-user service (systemd --user / macOS LaunchAgent); default for non-root Linux users and for macOS")
 	c.Flags().BoolVar(&f.system, "system", false, "machine-wide service (systemd system unit / macOS LaunchDaemon); needs root")
-	c.Flags().BoolVar(&f.daemon, "daemon", false, "macOS: install a LaunchDaemon (alias of --system; needs root and --run-as; cannot run all Xcode workloads)")
+	c.Flags().BoolVar(&f.daemon, "daemon", false, "macOS: install a LaunchDaemon (alias of --system; needs root and --run-as). Jobs run outside the login session: no XCTest, Simulator or login keychain")
 	c.Flags().StringVar(&f.runAs, "run-as", "", "unprivileged account that runs jobs for system scope (Linux default: baremetal, created if missing)")
 	c.Flags().StringVar(&f.name, "name", service.DefaultName, "service name")
 	c.Flags().BoolVar(&f.dryRun, "dry-run", false, "print exactly what would be written and executed, change nothing")
@@ -276,6 +276,7 @@ func newServiceOpCmd(gf *globalFlags, op service.Op) *cobra.Command {
 
 				if op == service.OpInstall {
 					fmt.Fprintln(cmd.OutOrStdout(), "start it with: baremetal service start")
+					fmt.Fprint(cmd.OutOrStdout(), macServiceNote(runtime.GOOS, sc.userMode, serviceOptions().Username))
 				}
 			}
 
@@ -380,7 +381,31 @@ func installServiceFor(ctx context.Context, _ *globalFlags, f scopeFlags, cfg *c
 		}
 	}
 
+	if !f.dryRun {
+		if note := macServiceNote(runtime.GOOS, um, serviceOptions().Username); note != "" {
+			fmt.Fprint(out, note)
+		}
+	}
+
 	return nil
+}
+
+// macServiceNote explains, after a macOS install, how the chosen launchd mode
+// behaves: a LaunchAgent lives in the user's login session (what Xcode needs),
+// a LaunchDaemon does not.
+func macServiceNote(goos string, userMode bool, username string) string {
+	if goos != "darwin" {
+		return ""
+	}
+
+	if userMode {
+		return fmt.Sprintf("\nmacOS: Baremetal runs in the login session of %[1]s, as Xcode, XCTest and the Simulator require.\n"+
+			"To start it at boot, turn on automatic login for %[1]s (System Settings > Users & Groups).\n", cmp.Or(username, "this user"))
+	}
+
+	return "\nWarning: a LaunchDaemon runs outside any login session: XCTest (\"com.apple.testmanagerd.control ... lookup error 3\"),\n" +
+		"the Simulator and the login keychain do not work in its jobs. For Xcode jobs, install the default LaunchAgent\n" +
+		"(`baremetal service install`, without sudo) and turn on automatic login for that user.\n"
 }
 
 // configSetsDataDir reports whether the configuration file names data_dir

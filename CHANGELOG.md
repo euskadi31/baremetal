@@ -6,6 +6,19 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+* `join` installs and starts the OS service, like `init`: a machine joins a fleet with the single line printed by
+  `nodes invite` (`curl ... | sh -s -- -- join --token ...`). `--no-service` keeps the previous behaviour. When the
+  service needs rights the shell does not have (Windows, a system service), `join` stops before using the token.
+* The first `nodes invite` on a machine set up by `init` turns it into the fleet's controller, after confirmation
+  (`--yes`): it listens for agents on every interface, advertises its local network address (`--address` to
+  override), keeps running jobs, and its service is restarted. The previous configuration is kept as `.bak`.
+* `nodes invite` prints the ready-to-paste install line for Linux/macOS and Windows.
+* macOS: installing the service explains that the LaunchAgent runs in the user's login session and how to start it
+  at boot (automatic login); installing a LaunchDaemon warns that its jobs cannot run XCTest, the Simulator or the
+  login keychain.
+
 ### Fixed
 
 * A node's disk capacity follows its free space: agents report it with every heartbeat, instead of only the value

@@ -143,11 +143,10 @@ Join the ProDesks (agents need **no** GitHub credentials and **no** inbound port
 
 ```sh
 # on the controller
-baremetal nodes invite --name-hint prodesk-linux       # prints a one-time token (default 1h)
+baremetal nodes invite --name-hint prodesk-linux       # prints the line to run (one-time token, default 1h)
 
-# on the Linux ProDesk
+# on the Linux ProDesk: that line installs, enrolls, and starts the service
 curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- join --token <token>
-baremetal service install --system        # or per-user (default); see installation.md
 ```
 
 > Distributed mode is covered by automated tests that run a controller and several agents on one machine over
@@ -174,13 +173,9 @@ baremetal init --add --github https://github.com/org-c --token-file ~/org-c-toke
 A classic token with `admin:org` on every organization is enough on its own; fine-grained tokens are per
 organization (see [github-authentication.md](github-authentication.md#several-organizations)).
 
-**2. Turn the ProDesk into a controller that also runs jobs, and add a macOS pool.** In its `config.yaml`:
+**2. Add a macOS pool** to the ProDesk's `config.yaml` (the ProDesk becomes the controller in step 3):
 
 ```yaml
-mode: controller
-controller:
-  listen: 0.0.0.0:7443        # reachable by the Mac mini. Only on a trusted network; firewall the port.
-  local_agent: true           # the ProDesk keeps running jobs (also when started by the OS service)
 targets:                      # written by init --add
   - { name: org-a, url: https://github.com/org-a }
   - { name: org-b, url: https://github.com/org-b }
@@ -201,13 +196,15 @@ Then `baremetal config validate && baremetal service restart`.
 **3. Join the Mac mini** (no GitHub credentials, no inbound port):
 
 ```sh
-# on the ProDesk
+# on the ProDesk: the first invite turns it into the controller (it keeps running jobs) and prints the line to run
 baremetal nodes invite --name-hint mac-mini
 
-# on the Mac mini
+# on the Mac mini, logged in as the user that runs the jobs: installs, enrolls, starts the service
 curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- join --token <token>
-baremetal service install
 ```
+
+On the Mac, turn on automatic login for that user so Baremetal starts at boot in its session (Xcode and XCTest need
+it).
 
 `baremetal status` lists one line per pool and organization (`org-a/baremetal-linux`, ...). Workflows in any of
 the organizations use `runs-on: baremetal-linux` or `runs-on: baremetal-macos`.

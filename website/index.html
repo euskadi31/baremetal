@@ -102,8 +102,8 @@ baremetal init --add --github https://github.com/OTHER-ORG
 
 # watch it work
 baremetal status</code></pre>
-        <p>Add more machines to the fleet with a one-time token:
-          <code>baremetal nodes invite</code> on the controller, then <code>baremetal join --token …</code> on the new machine.
+        <p>Add more machines to the fleet in one line: <code>baremetal nodes invite</code> prints it, and running it on
+          the new machine installs Baremetal, enrolls the machine with a one-time token and starts it as a service.
           Walk-through with a Mac mini, a Linux box and a Windows box:
           <a href="https://github.com/euskadi31/baremetal/blob/main/docs/quickstart.md">quick start guide</a>.</p>
       </section>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -122,13 +123,14 @@ func TestInviteAndJoinFlow(t *testing.T) {
 
 	// The human-readable output shows the token once and the exact join command.
 	human, err := runCLI(t, "nodes", "invite", "--config", ctl.cfgPath)
-	if err != nil || !strings.Contains(human, "baremetal join --controller "+ctl.addr+" --token bm1.") || !strings.Contains(human, "fingerprint") {
+	if err != nil || !strings.Contains(human, "curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- join --token bm1.") ||
+		!strings.Contains(human, "baremetal join --token bm1.") || !strings.Contains(human, "fingerprint") {
 		t.Fatalf("%v\n%s", err, human)
 	}
 
 	t.Setenv("BAREMETAL_DATA_DIR", agentDir) // a fresh machine: no config file yet
 
-	out, err := runCLI(t, "join", "--config", agentCfg, "--token", tok, "--name", "Mac mini")
+	out, err := runCLI(t, "join", "--no-service", "--config", agentCfg, "--token", tok, "--name", "Mac mini")
 	if err != nil {
 		t.Fatalf("join: %v\n%s", err, out)
 	}
@@ -162,12 +164,12 @@ func TestInviteAndJoinFlow(t *testing.T) {
 	}
 
 	// The same token cannot be used twice.
-	if _, err := runCLI(t, "join", "--config", filepath.Join(t.TempDir(), "c.yaml"), "--token", tok); err == nil {
+	if _, err := runCLI(t, "join", "--no-service", "--config", filepath.Join(t.TempDir(), "c.yaml"), "--token", tok); err == nil {
 		t.Fatal("replayed token accepted")
 	}
 
 	// Re-running join on an enrolled machine is refused...
-	_, err = runCLI(t, "join", "--config", agentCfg, "--token", tok2)
+	_, err = runCLI(t, "join", "--no-service", "--config", agentCfg, "--token", tok2)
 
 	var ee *exitError
 	if !errors.As(err, &ee) || ee.code != exitConfig || !errors.Is(err, enrollment.ErrAlreadyEnrolled) {
@@ -175,7 +177,7 @@ func TestInviteAndJoinFlow(t *testing.T) {
 	}
 
 	// ...unless forced, which re-enrolls under the same node ID with a new certificate.
-	if out, err := runCLI(t, "join", "--config", agentCfg, "--token", tok2, "--name", "Mac mini", "--force"); err != nil {
+	if out, err := runCLI(t, "join", "--no-service", "--config", agentCfg, "--token", tok2, "--name", "Mac mini", "--force"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 
@@ -192,7 +194,7 @@ func TestJoinRefusesToOverwriteControllerConfig(t *testing.T) {
 	tok := invite(t, ctl)
 
 	// Pointing join at the controller's own config must not clobber it.
-	_, err := runCLI(t, "join", "--config", ctl.cfgPath, "--token", tok)
+	_, err := runCLI(t, "join", "--no-service", "--config", ctl.cfgPath, "--token", tok)
 
 	var ee *exitError
 	if !errors.As(err, &ee) || ee.code != exitConfig || !strings.Contains(err.Error(), "refusing to overwrite") {
@@ -227,16 +229,72 @@ func TestJoinErrors(t *testing.T) {
 	}
 }
 
-func TestInviteRequiresControllerMode(t *testing.T) {
+// The first invite on a machine set up by init turns it into the fleet's
+// controller (it keeps running jobs), after confirmation.
+func TestInviteTurnsStandaloneIntoController(t *testing.T) {
 	t.Setenv("BAREMETAL_CONFIG", "")
 
-	ctl := startControllerEndpoint(t, "standalone")
+	restarted := 0
+	restartService = func(context.Context, *globalFlags, io.Writer) error { restarted++; return nil }
+	t.Cleanup(func() { restartService = restartServiceIfInstalled })
 
-	_, err := runCLI(t, "nodes", "invite", "--config", ctl.cfgPath)
+	ctl := startControllerEndpoint(t, "standalone")
+	_, port, _ := net.SplitHostPort(ctl.addr)
+
+	// Non-interactive without --yes: nothing changes.
+	_, err := runCLI(t, "nodes", "invite", "--config", ctl.cfgPath, "--address", "10.0.0.5")
 
 	var ee *exitError
-	if !errors.As(err, &ee) || ee.code != exitConfig || !strings.Contains(err.Error(), "mode: controller") {
+	if !errors.As(err, &ee) || ee.code != exitConfig || !strings.Contains(err.Error(), "--yes") {
 		t.Fatalf("got %v", err)
+	}
+
+	if cfg, _ := config.Load(ctl.cfgPath); cfg.Mode != config.ModeStandalone || restarted != 0 {
+		t.Fatal("configuration changed without confirmation")
+	}
+
+	out, err := runCLI(t, "nodes", "invite", "--config", ctl.cfgPath, "--address", "10.0.0.5", "--yes")
+	if err != nil || !strings.Contains(out, "join --token bm1.") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	cfg, err := config.Load(ctl.cfgPath)
+	if err != nil || cfg.Mode != config.ModeController || !cfg.Controller.LocalAgent ||
+		cfg.Controller.Listen != "0.0.0.0:"+port || cfg.Controller.Advertise != "10.0.0.5:"+port {
+		t.Fatalf("%+v %v", cfg.Controller, err)
+	}
+
+	if _, err := os.Stat(ctl.cfgPath + ".bak"); err != nil || restarted != 1 {
+		t.Fatalf("backup: %v, restarts: %d", err, restarted)
+	}
+
+	// The pools written by init are kept.
+	if len(cfg.Pools) != 1 || cfg.Pools[0].Name != "baremetal-linux" {
+		t.Fatalf("%+v", cfg.Pools)
+	}
+}
+
+func TestJoinServiceRights(t *testing.T) {
+	t.Parallel()
+
+	var user joinService
+
+	for _, tc := range []struct {
+		goos     string
+		elevated bool
+		svc      joinService
+		refused  bool
+	}{
+		{"darwin", false, user, false},                                        // LaunchAgent of the current user
+		{"linux", false, user, false},                                         // systemd --user
+		{"linux", true, user, false},                                          // system unit as root
+		{"windows", false, user, true},                                        // a Windows service needs an elevated shell
+		{"windows", false, joinService{none: true}, false},                    // --no-service
+		{"darwin", false, joinService{scope: scopeFlags{daemon: true}}, true}, // a LaunchDaemon needs root
+	} {
+		if err := tc.svc.needsElevation(tc.goos, tc.elevated); (err != nil) != tc.refused {
+			t.Errorf("%s elevated=%v %+v: %v", tc.goos, tc.elevated, tc.svc, err)
+		}
 	}
 }
 
@@ -283,7 +341,7 @@ func TestRevokeInvite(t *testing.T) {
 
 	t.Setenv("BAREMETAL_DATA_DIR", t.TempDir())
 
-	if _, err := runCLI(t, "join", "--config", filepath.Join(t.TempDir(), "c.yaml"), "--token", tok); err == nil {
+	if _, err := runCLI(t, "join", "--no-service", "--config", filepath.Join(t.TempDir(), "c.yaml"), "--token", tok); err == nil {
 		t.Fatal("revoked token accepted")
 	}
 }

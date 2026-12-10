@@ -81,13 +81,26 @@ interactive desktop in a service).
 ### Joining a machine to an existing fleet
 
 ```sh
-# on the controller machine
-baremetal nodes invite --name-hint my-linux-box        # prints a one-time token
+# on the machine set up with `init` (the controller)
+baremetal nodes invite --name-hint my-linux-box
 
-# on the new machine (no GitHub credentials needed)
-baremetal join --token <token>                          # --controller HOST:PORT overrides the address in the token
-baremetal service install                               # then: baremetal service start  (or run `baremetal run` in a terminal)
+# on the new machine: the one line printed by invite (no GitHub credentials needed)
+curl -fsSL https://baremetal.tools/install.sh | sh -s -- -- join --token <token>
 ```
+
+`invite` prints a single-use token inside a ready-to-paste line. The first time, on a machine set up by `init`, it
+asks to turn that machine into the fleet's controller: it then also listens for agents (port 7443 on every
+interface, so only on a trusted network; `--address <host>` sets the address agents dial when the detected one is
+wrong), keeps running jobs itself, and its service is restarted.
+
+`join` enrolls the machine, then installs and starts the OS service, like `init` (`--no-service` to skip it;
+`--controller HOST:PORT` overrides the address in the token). On Windows run it from an elevated PowerShell; if
+the rights are missing, `join` stops **before** using the token.
+
+On macOS the service is a LaunchAgent: it runs in the user's login session, which Xcode, XCTest and the Simulator
+need. To have it start at boot, turn on automatic login for that user (System Settings > Users & Groups). A
+LaunchDaemon (`--daemon`) starts without a login but its jobs cannot run XCTest
+(`com.apple.testmanagerd.control ... lookup error 3`), the Simulator or the login keychain.
 
 > Distributed mode is covered by automated tests on a single machine; two physical machines are unverified
 > (see [testing.md](testing.md)).
