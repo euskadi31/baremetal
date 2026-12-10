@@ -351,3 +351,15 @@ func TestConfigSetsDataDir(t *testing.T) {
 		t.Fatal("data_dir detection is wrong")
 	}
 }
+
+func TestLaunchdInstallHint(t *testing.T) {
+	t.Parallel()
+
+	if got := launchdInstallHint(true, ""); got != "baremetal service install" {
+		t.Fatal(got)
+	}
+
+	if got := launchdInstallHint(false, "ci"); !strings.Contains(got, "sudo baremetal service install --daemon --run-as ci --config") {
+		t.Fatal(got)
+	}
+}

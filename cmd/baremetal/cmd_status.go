@@ -258,6 +258,13 @@ func newNodesCmd(gf *globalFlags) *cobra.Command {
 					if !l.Connected {
 						state = "DISCONNECTED"
 					}
+
+					// The stored record is written at connect time; the live
+					// view follows heartbeats and the node's free disk.
+					n.Capacity.Disk = l.Capacity.Disk
+					if !l.LastSeen.IsZero() {
+						n.LastSeen = l.LastSeen
+					}
 				} else if controllerAlive(st) {
 					state = "DISCONNECTED"
 				}

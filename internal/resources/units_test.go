@@ -192,3 +192,12 @@ func TestBytesHuman(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecHuman(t *testing.T) {
+	t.Parallel()
+
+	s := Spec{CPU: 750, Memory: 7 * GiB, Disk: 13260560 * KiB}
+	if got, want := s.Human(), "cpu=750m memory=7GiB disk=12.6GiB"; got != want {
+		t.Fatalf("Human() = %q, want %q", got, want)
+	}
+}

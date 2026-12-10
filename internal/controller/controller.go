@@ -138,6 +138,9 @@ type nodeState struct {
 	lastSeen       time.Time
 	disconnectedAt time.Time
 	draining       bool
+	// unfit holds the pools (by ID) a runner of which does not fit the node's
+	// current capacity, to report only changes as reported capacity moves.
+	unfit map[string]bool
 }
 
 func (n *nodeState) healthy(now time.Time, timeout time.Duration) bool {

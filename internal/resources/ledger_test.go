@@ -224,3 +224,31 @@ func FuzzLedgerInvariant(f *testing.F) {
 		}
 	})
 }
+
+func TestLedgerSetDisk(t *testing.T) {
+	t.Parallel()
+
+	l := NewLedger(LedgerConfig{Capacity: Spec{CPU: 4000, Memory: 8 * GiB, Disk: 20 * GiB}})
+	if _, err := l.Reserve("a", "r1", "p", Spec{CPU: 1000, Memory: GiB, Disk: 8 * GiB}, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if prev := l.SetDisk(10 * GiB); prev != 20*GiB {
+		t.Fatalf("previous disk = %s", prev)
+	}
+
+	// The existing reservation stays; a new one no longer fits.
+	if _, err := l.Reserve("b", "r2", "p", Spec{CPU: 1000, Memory: GiB, Disk: 8 * GiB}, 0); !errors.Is(err, ErrInsufficient) {
+		t.Fatalf("want ErrInsufficient, got %v", err)
+	}
+
+	if s := l.Snapshot(); len(s.Reservations) != 1 || s.Capacity.Disk != 10*GiB || s.Free.Disk != 2*GiB {
+		t.Fatalf("%+v", s)
+	}
+
+	l.SetDisk(-GiB)
+
+	if got := l.Snapshot().Capacity.Disk; got != 0 {
+		t.Fatalf("negative disk kept: %s", got)
+	}
+}

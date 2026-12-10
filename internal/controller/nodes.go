@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/euskadi31/baremetal/internal/executor"
@@ -70,7 +71,11 @@ func (c *Controller) AddNode(ctx context.Context, link fleet.Link) error {
 	c.log.Info("node connected", "node", info.ID, "name", info.Name, "os", info.OS, "arch", info.Arch,
 		"executors", info.Executors, "cpu", info.Capacity.CPU, "memory", info.Capacity.Memory, "disk", info.Capacity.Disk)
 
-	c.warnUnusableNode(info)
+	unfit := c.warnUnusableNode(info)
+
+	c.mu.Lock()
+	ns.unfit = unfit
+	c.mu.Unlock()
 
 	c.wg.Add(1)
 
@@ -257,6 +262,8 @@ func (c *Controller) onReport(ctx context.Context, ns *nodeState, rep fleet.Repo
 	now := c.clock.Now()
 	ns.lastSeen = now
 
+	grew, newlyUnfit, fitAgain := c.applyCapacityLocked(ns, rep.Capacity)
+
 	present := map[string]fleet.EventKind{}
 	for _, r := range rep.Runners {
 		present[r.RunnerID] = r.Phase
@@ -320,9 +327,68 @@ func (c *Controller) onReport(ctx context.Context, ns *nodeState, rep fleet.Repo
 		c.sendStop(ctx, stop{node: ns, runnerID: id})
 	}
 
-	if len(deregs) > 0 {
+	for _, p := range newlyUnfit {
+		c.log.Warn("node no longer has room for a runner of this pool: free disk space on it, or lower the pool's per-runner reservation",
+			"node", ns.info.Name, "pool", p.cfg.Name, "needs", p.cfg.Runner.Human(), "offers", ns.info.Capacity.Human())
+	}
+
+	for _, p := range fitAgain {
+		c.log.Info("node has room again for a runner of this pool", "node", ns.info.Name, "pool", p.cfg.Name, "offers", ns.info.Capacity.Human())
+	}
+
+	if len(deregs) > 0 || grew {
 		c.reconcileAll(ctx)
 	}
+}
+
+// capacityStep is the smallest disk change worth acting on: free space moves
+// by a few KiB between two reports on any live machine.
+const capacityStep = 256 * resources.MiB
+
+// applyCapacityLocked follows the disk capacity a node reports. It returns
+// whether the capacity grew enough to place more runners, and the pools a
+// runner of which stopped (or started again) fitting on the node.
+func (c *Controller) applyCapacityLocked(ns *nodeState, cur *resources.Spec) (grew bool, newlyUnfit, fitAgain []*poolState) {
+	if cur == nil {
+		return false, nil, nil
+	}
+
+	delta := cur.Disk - ns.info.Capacity.Disk
+	if delta > -capacityStep && delta < capacityStep {
+		return false, nil, nil
+	}
+
+	ns.ledger.SetDisk(cur.Disk)
+	ns.info.Capacity.Disk = cur.Disk
+
+	unfit := c.unfitPools(ns.info)
+	for id, p := range unfit {
+		if !ns.unfit[id] {
+			newlyUnfit = append(newlyUnfit, p)
+		}
+	}
+
+	for id := range ns.unfit {
+		if _, still := unfit[id]; !still {
+			if p := c.pools[id]; p != nil {
+				fitAgain = append(fitAgain, p)
+			}
+		}
+	}
+
+	ns.unfit = map[string]bool{}
+	for id := range unfit {
+		ns.unfit[id] = true
+	}
+
+	sortPools(newlyUnfit)
+	sortPools(fitAgain)
+
+	return delta > 0, newlyUnfit, fitAgain
+}
+
+func sortPools(ps []*poolState) {
+	sort.Slice(ps, func(i, j int) bool { return ps[i].cfg.Name < ps[j].cfg.Name })
 }
 
 // syncFromReportLocked brings a runner's state up to what the node reports,
@@ -505,15 +571,42 @@ func alive(k fleet.EventKind) bool {
 // architecture, executor available), whether one runner fits in what the node
 // offers. A node offering too little (often a disk smaller than the host
 // reserve) would otherwise silently never receive work.
-func (c *Controller) warnUnusableNode(info fleet.NodeInfo) {
-	for _, p := range c.pools {
+func (c *Controller) warnUnusableNode(info fleet.NodeInfo) map[string]bool {
+	unfit := c.unfitPools(info)
+	ids := make([]string, 0, len(unfit))
+
+	for id := range unfit {
+		ids = append(ids, id)
+	}
+
+	sort.Strings(ids)
+
+	out := map[string]bool{}
+
+	for _, id := range ids {
+		p := unfit[id]
+		out[id] = true
+		c.log.Warn("node cannot host a single runner of this pool: lower the pool's per-runner reservation or the node's reserve (node.reserve), or free resources",
+			"node", info.Name, "pool", p.cfg.Name, "needs", p.cfg.Runner.Human(), "offers", info.Capacity.Human())
+	}
+
+	return out
+}
+
+// unfitPools returns the pools this node could serve (platform and executor
+// match) but whose per-runner reservation exceeds the node's capacity.
+func (c *Controller) unfitPools(info fleet.NodeInfo) map[string]*poolState {
+	out := map[string]*poolState{}
+
+	for id, p := range c.pools {
 		if p.cfg.OS != info.OS || p.cfg.Arch != info.Arch || !slices.Contains(info.Executors, p.cfg.Executor) {
 			continue
 		}
 
 		if !info.Capacity.Fits(p.cfg.Runner) {
-			c.log.Warn("node cannot host a single runner of this pool: lower the pool's per-runner reservation or the node's reserve (node.reserve), or free resources",
-				"node", info.Name, "pool", p.cfg.Name, "needs", p.cfg.Runner, "offers", info.Capacity)
+			out[id] = p
 		}
 	}
+
+	return out
 }

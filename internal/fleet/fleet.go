@@ -90,6 +90,10 @@ type RunnerStatus struct {
 // Report is a node's periodic full inventory.
 type Report struct {
 	Runners []RunnerStatus
+	// Capacity is what the node offers now. Free disk changes while a node
+	// runs (other workloads, caches left by jobs), so the controller follows
+	// it instead of trusting the value sent at connect time. Nil when unknown.
+	Capacity *resources.Spec
 }
 
 // ErrLinkClosed is returned when sending on a closed link.

@@ -543,6 +543,55 @@ func TestSnapshot(t *testing.T) {
 	_ = h.a.Shutdown(context.Background())
 }
 
+// The capacity a node reports follows its free disk: a volume filled by other
+// workloads after start-up must not keep attracting runners.
+func TestSnapshotReportsCurrentDiskCapacity(t *testing.T) {
+	t.Parallel()
+
+	var (
+		free atomic.Int64
+		fail atomic.Bool
+	)
+
+	free.Store(int64(50 * resources.GiB))
+
+	h := newHarness(t, func(c *Config) {
+		c.DiskFree = func(string) (resources.Bytes, error) {
+			if fail.Load() {
+				return 0, errors.New("statfs failed")
+			}
+
+			return resources.Bytes(free.Load()), nil
+		}
+	})
+
+	// Host: 8 CPUs, 16GiB; reserve: 1 CPU, 1GiB memory, 1GiB disk.
+	want := resources.Spec{CPU: resources.Cores(7), Memory: 15 * resources.GiB, Disk: 49 * resources.GiB}
+	if rep := h.a.Snapshot(); rep.Capacity == nil || *rep.Capacity != want {
+		t.Fatalf("capacity = %+v, want %+v", rep.Capacity, want)
+	}
+
+	free.Store(int64(512 * resources.MiB)) // below the reserve: nothing to offer
+	if got := h.a.Info().Capacity.Disk; got != 0 {
+		t.Fatalf("Info disk = %s, want 0", got)
+	}
+
+	// Disk already reserved by this node's runners is not subtracted twice.
+	if got := h.a.currentCapacity(10*resources.GiB, 4*resources.GiB).Disk; got != 13*resources.GiB {
+		t.Fatalf("with held runners: %s", got)
+	}
+
+	fail.Store(true)
+
+	if rep := h.a.Snapshot(); rep.Capacity != nil {
+		t.Fatal("capacity reported without a disk reading")
+	}
+
+	if got := h.a.Info().Capacity.Disk; got != 99*resources.GiB {
+		t.Fatalf("Info falls back to the start-up capacity, got %s", got)
+	}
+}
+
 func TestNewValidation(t *testing.T) {
 	t.Parallel()
 

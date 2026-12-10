@@ -83,6 +83,7 @@ type local struct {
 	cancel  context.CancelFunc
 	proc    executor.Process
 	stopReq bool
+	disk    resources.Bytes // disk reserved for this runner by the controller
 }
 
 // New creates an Agent. ctx bounds the lifetime of all background work; when
@@ -110,11 +111,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	}
 
 	if cfg.DiskFree == nil {
-		cfg.DiskFree = func(p string) (resources.Bytes, error) {
-			h, err := resources.DetectHost(p)
-
-			return h.DiskFree, err
-		}
+		cfg.DiskFree = resources.DiskFree
 	}
 
 	if err := os.MkdirAll(cfg.WorkRoot, 0o700); err != nil {
@@ -160,22 +157,52 @@ func (a *Agent) emitter() fleet.Emitter {
 	return a.cfg.Emit
 }
 
-// Info implements fleet.Node.
-func (a *Agent) Info() fleet.NodeInfo { return a.info }
+// Info implements fleet.Node. Capacity reflects the disk free now, so a node
+// reconnecting after its volume filled (or was cleaned) announces the truth.
+func (a *Agent) Info() fleet.NodeInfo {
+	info := a.info
+	if r := a.Snapshot(); r.Capacity != nil {
+		info.Capacity = *r.Capacity
+	}
+
+	return info
+}
 
 // Snapshot implements fleet.Node.
 func (a *Agent) Snapshot() fleet.Report {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 
 	r := fleet.Report{}
+
+	var held resources.Bytes
+
 	for id, l := range a.runners {
 		r.Runners = append(r.Runners, fleet.RunnerStatus{RunnerID: id, Phase: l.phase})
+		held += l.disk
 	}
+
+	a.mu.Unlock()
 
 	sort.Slice(r.Runners, func(i, j int) bool { return r.Runners[i].RunnerID < r.Runners[j].RunnerID })
 
+	// Disk I/O stays outside the lock.
+	if free, err := a.cfg.DiskFree(a.cfg.WorkRoot); err == nil {
+		c := a.currentCapacity(free, held)
+		r.Capacity = &c
+	}
+
 	return r
+}
+
+// currentCapacity is the capacity to offer given the volume's free space now.
+// Runners of this node have already consumed part of free space for their
+// own reservation, which the controller still counts as used: add their
+// reservations back so they are not subtracted twice.
+func (a *Agent) currentCapacity(free, held resources.Bytes) resources.Spec {
+	c := a.info.Capacity
+	c.Disk = max(free-a.cfg.Reserve.Disk+held, 0)
+
+	return c
 }
 
 func (a *Agent) instanceDir(id string) string { return filepath.Join(a.cfg.WorkRoot, id) }
@@ -212,7 +239,7 @@ func (a *Agent) start(req fleet.StartRunner) error {
 	}
 
 	ctx, cancel := context.WithCancel(a.baseCtx)
-	l := &local{id: req.RunnerID, phase: fleet.EvPreparing, cancel: cancel}
+	l := &local{id: req.RunnerID, phase: fleet.EvPreparing, cancel: cancel, disk: req.Resources.Disk}
 	a.runners[req.RunnerID] = l
 	a.mu.Unlock()
 
@@ -404,7 +431,7 @@ func (a *Agent) provision(ctx context.Context, l *local, ex executor.Executor, r
 	}
 
 	if free < req.Resources.Disk+a.cfg.MinFreeDisk {
-		return nil, nil, fmt.Errorf("insufficient disk space: %s free, runner needs %s (+%s reserve)", free, req.Resources.Disk, a.cfg.MinFreeDisk)
+		return nil, nil, fmt.Errorf("insufficient disk space: %s free, runner needs %s (+%s reserve)", free.Human(), req.Resources.Disk.Human(), a.cfg.MinFreeDisk.Human())
 	}
 
 	dist, err := a.cfg.Dist.Ensure(ctx, a.cfg.Host.OS, a.cfg.Host.Arch, req.RunnerVersion)

@@ -79,6 +79,10 @@ func toPBReport(r fleet.Report) *pb.Report {
 		out.Runners = append(out.Runners, &pb.RunnerStatus{RunnerId: x.RunnerID, Phase: string(x.Phase)})
 	}
 
+	if r.Capacity != nil {
+		out.Capacity = toPBResources(*r.Capacity)
+	}
+
 	return out
 }
 
@@ -86,6 +90,11 @@ func fromPBReport(r *pb.Report) fleet.Report {
 	out := fleet.Report{}
 	for _, x := range r.Runners {
 		out.Runners = append(out.Runners, fleet.RunnerStatus{RunnerID: x.RunnerId, Phase: fleet.EventKind(x.Phase)})
+	}
+
+	if r.Capacity != nil {
+		c := fromPBResources(r.Capacity)
+		out.Capacity = &c
 	}
 
 	return out

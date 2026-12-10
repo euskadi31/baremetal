@@ -6,6 +6,19 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+* A node's disk capacity follows its free space: agents report it with every heartbeat, instead of only the value
+  measured at start-up. A node whose volume filled after it connected (for example with caches left by jobs) no
+  longer receives runners it refuses every few minutes with "insufficient disk space"; it gets them again as soon as
+  space is freed. The controller logs when a node stops, or starts again, having room for a pool's runner. Older
+  agents keep their start-up capacity.
+* `nodes list` shows the live disk capacity and last heartbeat of connected nodes (the in-process agent of a
+  controller showed the time it connected).
+* Sizes in the "insufficient disk space" error and in the unusable-node warning are readable (`1.6GiB`, not KiB).
+* macOS: `service start`/`restart` on a service that is not installed in that scope says so with the install
+  command, instead of launchd's "Bootstrap failed: 5: Input/output error".
+
 ## [0.1.2] - 2026-11-30
 
 ### Fixed

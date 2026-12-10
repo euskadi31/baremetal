@@ -139,5 +139,9 @@ func validateReport(r fleet.Report) error {
 		}
 	}
 
+	if c := r.Capacity; c != nil && (c.CPU < 0 || c.CPU > maxCPUMilli || c.Memory < 0 || c.Memory > maxBytes || c.Disk < 0 || c.Disk > maxBytes) {
+		return invalid("bad capacity")
+	}
+
 	return nil
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -187,6 +188,33 @@ func (s *serviceCtx) run(ctx context.Context, op service.Op, dry bool, out io.Wr
 	return err
 }
 
+// requireInstalled stops a macOS start/restart early, with the command to
+// run, when the service is not installed in the selected scope: launchd only
+// answers "Bootstrap failed: 5: Input/output error". systemd and the Windows
+// SCM already name the missing service.
+func (s *serviceCtx) requireInstalled(ctx context.Context, op service.Op, dry bool) error {
+	if dry || runtime.GOOS != "darwin" || (op != service.OpStart && op != service.OpRestart) {
+		return nil
+	}
+
+	st, err := s.mgr.Status(ctx, service.ExecRunner(), s.spec)
+	if err != nil || st.State != service.StateNotInstalled {
+		return nil //nolint:nilerr // best effort: the operation reports its own errors
+	}
+
+	return withCode(exitNotReady, fmt.Errorf("service %q is not installed in this scope: run `%s` first",
+		s.spec.Name, launchdInstallHint(s.userMode, s.spec.RunAs)))
+}
+
+// launchdInstallHint is the install command matching the scope of a start.
+func launchdInstallHint(userMode bool, runAs string) string {
+	if userMode {
+		return "baremetal service install"
+	}
+
+	return "sudo baremetal service install --daemon --run-as " + cmp.Or(runAs, "<user>") + " --config <path to config.yaml>"
+}
+
 func newServiceCmd(gf *globalFlags) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "service",
@@ -232,6 +260,10 @@ func newServiceOpCmd(gf *globalFlags, op service.Op) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sc, _, err := newServiceCtx(gf, f)
 			if err != nil {
+				return err
+			}
+
+			if err := sc.requireInstalled(cmd.Context(), op, f.dryRun); err != nil {
 				return err
 			}
 

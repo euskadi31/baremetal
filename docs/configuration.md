@@ -148,9 +148,12 @@ recorded under the old name are adopted by the renamed pool (matched by scale se
 | `cpu_overcommit` | `0` | `0` or `>= 1`. A value above 1 **explicitly** allows logical CPU overcommit (e.g. `1.5`). Memory and disk are never overcommitted. |
 | `work_dir` | `<data_dir>/work` | One directory per runner; wiped after every runner. |
 
-What a node offers = detected CPU/memory minus `reserve`, and free disk minus `reserve.disk`. When a node cannot
-host a single runner of a pool it could otherwise serve, the controller logs a warning naming what the pool needs
-and what the node offers (`baremetal status` then shows little or no free capacity for it).
+What a node offers = detected CPU/memory minus `reserve`, and free disk minus `reserve.disk`. Free disk is measured
+again with every heartbeat (10 s): a volume that fills up while the node runs (other workloads, tool caches that
+jobs leave in the account's real home, e.g. `~/Library/Caches` on macOS) shrinks what the node offers, and freeing
+space makes it available again without a restart. When a node cannot host a single runner of a pool it could
+otherwise serve, the controller logs a warning naming what the pool needs and what the node offers, and logs again
+when it has room once more (`baremetal status` then shows little or no free capacity for it).
 
 ### `pools[]` - one GitHub runner scale set each
 

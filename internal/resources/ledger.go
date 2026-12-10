@@ -116,7 +116,7 @@ func (l *Ledger) Reserve(id, owner, poolID string, spec Spec, ttl time.Duration)
 
 	free := l.capacity.Sub(l.usedLocked())
 	if !free.Fits(spec) {
-		return Reservation{}, fmt.Errorf("%w: need %+v, free %+v", ErrInsufficient, spec, free)
+		return Reservation{}, fmt.Errorf("%w: need %s, free %s", ErrInsufficient, spec.Human(), free.Human())
 	}
 
 	r := Reservation{ID: id, Owner: owner, PoolID: poolID, Spec: spec, State: Active}
@@ -209,6 +209,20 @@ func (l *Ledger) SetDraining(v bool) {
 	l.mu.Lock()
 	l.draining = v
 	l.mu.Unlock()
+}
+
+// SetDisk replaces the disk capacity and returns the previous one. Disk is
+// the only capacity that changes while a node runs: other workloads on the
+// machine fill and free its volume. Existing reservations are kept even if
+// they no longer fit; only new ones see the smaller capacity.
+func (l *Ledger) SetDisk(d Bytes) Bytes {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	prev := l.capacity.Disk
+	l.capacity.Disk = max(d, 0)
+
+	return prev
 }
 
 // Snapshot is a point-in-time view of a Ledger.

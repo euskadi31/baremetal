@@ -38,6 +38,13 @@ func DetectHost(workDir string) (Host, error) {
 	return h, nil
 }
 
+// DiskFree reports the free space on the volume holding path.
+func DiskFree(path string) (Bytes, error) {
+	free, _, err := diskUsage(path)
+
+	return free, err
+}
+
 // Reserve is the amount of host capacity withheld from runners.
 type Reserve struct {
 	CPU    MilliCPU `yaml:"cpu" json:"cpu"`

@@ -203,6 +203,11 @@ func (s Spec) Fits(o Spec) bool {
 	return o.CPU <= s.CPU && o.Memory <= s.Memory && o.Disk <= s.Disk
 }
 
+// Human renders the spec for people: "cpu=3 memory=7GiB disk=12.6GiB".
+func (s Spec) Human() string {
+	return "cpu=" + s.CPU.String() + " memory=" + s.Memory.Human() + " disk=" + s.Disk.Human()
+}
+
 // IsZero reports whether every component is zero.
 func (s Spec) IsZero() bool { return s == Spec{} }
 

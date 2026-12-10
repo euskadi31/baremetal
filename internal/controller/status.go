@@ -58,6 +58,7 @@ type NodeStatus struct {
 	Reserved  resources.Spec `json:"reserved"`
 	Free      resources.Spec `json:"free"`
 	Runners   int            `json:"runners"`
+	LastSeen  time.Time      `json:"last_seen,omitzero"`
 }
 
 // Status returns the current status.
@@ -117,6 +118,7 @@ func (c *Controller) Status() Status {
 		st.Nodes = append(st.Nodes, NodeStatus{
 			ID: id, Name: n.info.Name, OS: n.info.OS, Arch: n.info.Arch, Connected: n.connected && c.clock.Now().Sub(n.lastSeen) <= c.cfg.HeartbeatTimeout,
 			Draining: n.draining, Capacity: snap.Capacity, Reserved: snap.Used, Free: snap.Free, Runners: len(snap.Reservations),
+			LastSeen: n.lastSeen,
 		})
 	}
 

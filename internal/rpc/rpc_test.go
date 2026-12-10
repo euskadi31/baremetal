@@ -859,6 +859,10 @@ func TestValidateInfoEventReport(t *testing.T) {
 	if err := validateReport(fleet.Report{Runners: make([]fleet.RunnerStatus, maxReportItems+1)}); err == nil {
 		t.Fatal("oversized report accepted")
 	}
+
+	if err := validateReport(fleet.Report{Capacity: &resources.Spec{Disk: -1}}); err == nil {
+		t.Fatal("negative capacity accepted")
+	}
 }
 
 func TestListenAddrPolicy(t *testing.T) {
@@ -899,7 +903,13 @@ func TestConvertRoundTrip(t *testing.T) {
 	}
 
 	rep := fleet.Report{Runners: []fleet.RunnerStatus{{RunnerID: "a", Phase: fleet.EvRunning}}}
-	if got := fromPBReport(toPBReport(rep)); len(got.Runners) != 1 || got.Runners[0].Phase != fleet.EvRunning {
+	if got := fromPBReport(toPBReport(rep)); len(got.Runners) != 1 || got.Runners[0].Phase != fleet.EvRunning || got.Capacity != nil {
+		t.Fatalf("%+v", got)
+	}
+
+	// Capacity travels with the report; absent stays absent (older agents).
+	rep.Capacity = &resources.Spec{CPU: 7000, Memory: 14 * resources.GiB, Disk: 12 * resources.GiB}
+	if got := fromPBReport(toPBReport(rep)); got.Capacity == nil || *got.Capacity != *rep.Capacity {
 		t.Fatalf("%+v", got)
 	}
 

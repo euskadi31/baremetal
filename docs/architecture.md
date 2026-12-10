@@ -204,7 +204,8 @@ The same controller and agent code runs over gRPC with **mutual TLS** instead of
   `--force`.
 * The controller keeps a private CA under `<data_dir>/pki/controller` (created on first use); each agent keeps its
   identity under `<data_dir>/pki/agent` (owner-only permissions) and **no GitHub credentials**.
-* Agents send heartbeats and a full inventory report every 10 s; the controller treats a node that stops reporting
+* Agents send heartbeats and a full inventory report every 10 s, with the capacity they offer now (free disk
+  changes while a node runs); the controller treats a node that stops reporting
   for 45 s as offline (it immediately stops contributing capacity), reconnects use exponential backoff, and the first
   report after a reconnect reconciles state (adopt, mark lost, or stop orphans, as above). While the controller is
   unreachable an agent keeps supervising the jobs it already runs.
