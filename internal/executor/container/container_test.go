@@ -2,6 +2,8 @@ package container
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -239,7 +241,7 @@ func TestRunArgsSecurityAndLimits(t *testing.T) {
 	t.Parallel()
 
 	e := newExec(newEngine(), nil)
-	args := e.runArgs(spec(), "example.com/runner:1", "baremetal-r1", "baremetal-r1")
+	args := e.runArgs(spec(), "example.com/runner:1", "baremetal-r1", "baremetal-r1", runnerHome+"/_work")
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -281,7 +283,7 @@ func TestRunArgsOptIns(t *testing.T) {
 		o.DockerSocket = os.DevNull
 		o.PidsLimit = 99
 	})
-	joined := strings.Join(e.runArgs(spec(), "img", "n", "v"), " ")
+	joined := strings.Join(e.runArgs(spec(), "img", "n", "v", runnerHome+"/_work"), " ")
 
 	for _, want := range []string{"--privileged", "-v " + os.DevNull + ":/var/run/docker.sock", "--pids-limit 99"} {
 		if !strings.Contains(joined, want) {
@@ -297,7 +299,7 @@ func TestRunArgsOptIns(t *testing.T) {
 	s := spec()
 	s.CPUMilli, s.Memory = 0, 0
 
-	j := strings.Join(newExec(newEngine(), nil).runArgs(s, "img", "n", "v"), " ")
+	j := strings.Join(newExec(newEngine(), nil).runArgs(s, "img", "n", "v", runnerHome+"/_work"), " ")
 	if strings.Contains(j, "--cpus") || strings.Contains(j, "--memory") {
 		t.Errorf("unexpected limits: %s", j)
 	}
@@ -371,6 +373,161 @@ func TestStartHappyPathPassesSecretOnlyThroughEnv(t *testing.T) {
 
 	f.client.finish(nil)
 	<-p.Done()
+}
+
+// encodedJIT builds a JIT configuration in the runner's format: base64 JSON of the settings
+// files, each base64.
+func encodedJIT(t *testing.T, runner map[string]any) string {
+	t.Helper()
+
+	settings, err := json.Marshal(runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := json.Marshal(map[string]string{
+		".runner":                base64.StdEncoding.EncodeToString(settings),
+		".credentials":           base64.StdEncoding.EncodeToString([]byte(`{"scheme":"OAuth"}`)),
+		".credentials_rsaparams": base64.StdEncoding.EncodeToString([]byte(`{"d":"SUPER-SECRET-KEY"}`)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return base64.StdEncoding.EncodeToString(files)
+}
+
+// decodedJIT returns the settings files of a JIT configuration, decoded.
+func decodedJIT(t *testing.T, encoded string) map[string]string {
+	t.Helper()
+
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := map[string]string{}
+	if err := json.Unmarshal(raw, &files); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, content := range files {
+		b, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		files[name] = string(b)
+	}
+
+	return files
+}
+
+func TestWithWorkFolder(t *testing.T) {
+	t.Parallel()
+
+	in := encodedJIT(t, map[string]any{"agentId": 7, "agentName": "r1", "workFolder": "_work"})
+
+	out, err := withWorkFolder(in, "/var/lib/docker/volumes/baremetal-r1/_data")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := decodedJIT(t, out)
+
+	settings := map[string]any{}
+	if err := json.Unmarshal([]byte(files[".runner"]), &settings); err != nil {
+		t.Fatal(err)
+	}
+
+	if settings["workFolder"] != "/var/lib/docker/volumes/baremetal-r1/_data" || settings["agentName"] != "r1" || settings["agentId"] != float64(7) {
+		t.Fatalf("settings: %v", settings)
+	}
+
+	before := decodedJIT(t, in)
+	for _, name := range []string{".credentials", ".credentials_rsaparams"} {
+		if files[name] != before[name] {
+			t.Fatalf("%s changed", name)
+		}
+	}
+
+	for _, bad := range []string{"not base64!", base64.StdEncoding.EncodeToString([]byte(`{"x":"SUPER-SECRET"}`))} {
+		_, err := withWorkFolder(bad, "/w")
+		if err == nil {
+			t.Fatalf("want an error for %q", bad)
+		}
+
+		if strings.Contains(err.Error(), "SUPER-SECRET") {
+			t.Fatalf("the error leaks the configuration: %v", err)
+		}
+	}
+}
+
+func TestStartWithDockerSocketMountsTheWorkspaceAtItsHostPath(t *testing.T) {
+	t.Parallel()
+
+	f := goodEngine()
+	f.on("volume inspect", ok("/var/lib/docker/volumes/baremetal-r1/_data\n"))
+	e := newExec(f, func(o *Options) {
+		o.MountDockerSocket = true
+		o.DockerSocket = os.DevNull
+	})
+
+	s := spec()
+	s.JITConfig = executor.Secret(encodedJIT(t, map[string]any{"agentName": "r1", "workFolder": "_work"}))
+
+	if _, err := e.Start(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+
+	st := f.started[0]
+	if !strings.Contains(strings.Join(st.args, " "), "-v baremetal-r1:/var/lib/docker/volumes/baremetal-r1/_data") {
+		t.Fatalf("workspace not mounted at its host path: %v", st.args)
+	}
+
+	var jit string
+
+	for _, kv := range st.env {
+		if v, found := strings.CutPrefix(kv, "ACTIONS_RUNNER_INPUT_JITCONFIG="); found {
+			jit = v
+		}
+	}
+
+	if !strings.Contains(decodedJIT(t, jit)[".runner"], `"workFolder":"/var/lib/docker/volumes/baremetal-r1/_data"`) {
+		t.Fatal("the runner's work folder is not the workspace's host path")
+	}
+
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.args, " "), "SUPER-SECRET") {
+			t.Fatalf("secret leaked in %v", c.args)
+		}
+	}
+}
+
+func TestStartWithDockerSocketRefusesAnUnreadableMountpoint(t *testing.T) {
+	t.Parallel()
+
+	f := goodEngine()
+	f.on("volume inspect", ok("relative/path\n"))
+	e := newExec(f, func(o *Options) {
+		o.MountDockerSocket = true
+		o.DockerSocket = os.DevNull
+	})
+
+	s := spec()
+	s.JITConfig = executor.Secret(encodedJIT(t, map[string]any{"workFolder": "_work"}))
+
+	if _, err := e.Start(context.Background(), s); err == nil {
+		t.Fatal("want an error")
+	}
+
+	if len(f.started) != 0 {
+		t.Fatal("no container may start")
+	}
+
+	if len(f.called("volume rm")) != 1 {
+		t.Fatal("the workspace volume must be removed")
+	}
 }
 
 func TestStartRejections(t *testing.T) {
