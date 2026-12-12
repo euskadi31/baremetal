@@ -11,6 +11,8 @@ package container
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -253,8 +255,31 @@ func (e *Executor) Start(ctx context.Context, spec executor.Spec) (executor.Proc
 		e.log.Warn("SECURITY: host Docker socket mounted into the runner container; jobs can control the host Docker daemon (equivalent to root on the host)", "runner", spec.InstanceID)
 	}
 
-	args := e.runArgs(spec, img, name, vol)
-	env := append(os.Environ(), jitEnv+"="+spec.JITConfig.Reveal()) //nolint:gocritic // intentional new slice
+	// The workspace volume is mounted at the runner's work folder. With the host Docker socket,
+	// jobs start containers through the HOST daemon (container:, services:, docker run -v,
+	// compose bind mounts), which resolves every path on the host: the volume is then mounted
+	// at its own host path and the runner works there, so the workspace has the same path for
+	// the runner and for the daemon.
+	workspace := runnerHome + "/_work"
+	jit := spec.JITConfig.Reveal()
+
+	if e.opts.MountDockerSocket {
+		mountpoint, err := e.volumeMountpoint(ctx, cmdr, vol)
+		if err == nil {
+			jit, err = withWorkFolder(jit, mountpoint)
+		}
+
+		if err != nil {
+			_ = e.removeVolume(context.WithoutCancel(ctx), cmdr, vol)
+
+			return nil, err
+		}
+
+		workspace = mountpoint
+	}
+
+	args := e.runArgs(spec, img, name, vol, workspace)
+	env := append(os.Environ(), jitEnv+"="+jit) //nolint:gocritic // intentional new slice
 
 	out := spec.Output
 	if out == nil {
@@ -349,17 +374,76 @@ func (e *Executor) prepareVolume(ctx context.Context, c commander, id, vol, img 
 	return nil
 }
 
+// volumeMountpoint returns the host path of a volume's data, as the engine resolves it.
+func (e *Executor) volumeMountpoint(ctx context.Context, c commander, vol string) (string, error) {
+	out, err := c.Output(ctx, nil, "volume", "inspect", "--format", "{{.Mountpoint}}", vol)
+	if err != nil {
+		return "", fmt.Errorf("inspect workspace volume: %w: %s", err, firstLine(string(out)))
+	}
+
+	mountpoint := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(mountpoint, "/") || strings.ContainsAny(mountpoint, ":\n") {
+		return "", fmt.Errorf("inspect workspace volume: unexpected mountpoint %q", mountpoint)
+	}
+
+	return mountpoint, nil
+}
+
+// withWorkFolder returns the encoded JIT configuration with the runner's work folder set to
+// folder. The configuration is base64 JSON mapping the runner's settings files to their
+// base64 contents; `.runner` holds `workFolder` (relative to the runner's directory by default,
+// absolute here). Errors never include the configuration, which holds credentials.
+func withWorkFolder(encoded, folder string) (string, error) {
+	files := map[string]string{}
+
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err == nil {
+		err = json.Unmarshal(raw, &files)
+	}
+
+	if err != nil {
+		return "", errors.New("set the runner's work folder: the JIT configuration is not base64 JSON")
+	}
+
+	settings := map[string]any{}
+
+	runner, err := base64.StdEncoding.DecodeString(files[".runner"])
+	if err == nil {
+		err = json.Unmarshal(runner, &settings)
+	}
+
+	if err != nil || files[".runner"] == "" {
+		return "", errors.New("set the runner's work folder: the JIT configuration has no readable .runner settings")
+	}
+
+	settings["workFolder"] = folder
+
+	runner, err = json.Marshal(settings)
+	if err != nil {
+		return "", fmt.Errorf("set the runner's work folder: %w", err)
+	}
+
+	files[".runner"] = base64.StdEncoding.EncodeToString(runner)
+
+	raw, err = json.Marshal(files)
+	if err != nil {
+		return "", fmt.Errorf("set the runner's work folder: %w", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
 // runArgs builds the `docker run` argument vector. The JIT configuration is
 // passed by NAME only (`-e ACTIONS_RUNNER_INPUT_JITCONFIG`); its value lives in
 // the client's environment, so it never appears in argv, `ps` or logs.
-func (e *Executor) runArgs(spec executor.Spec, img, name, vol string) []string {
+func (e *Executor) runArgs(spec executor.Spec, img, name, vol, workspace string) []string {
 	args := []string{
 		"run", "--name", name,
 		"--label", labelInstance + "=" + spec.InstanceID, "--label", labelManaged + "=true",
 		"--init", // forward SIGTERM to the listener and reap children
 		"--security-opt", "no-new-privileges",
 		"--pids-limit", fmt.Sprint(e.opts.PidsLimit),
-		"-v", vol + ":" + runnerHome + "/_work",
+		"-v", vol + ":" + workspace,
 		"-e", jitEnv,
 		"-e", "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=1",
 	}
