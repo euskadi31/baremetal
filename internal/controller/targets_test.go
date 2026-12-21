@@ -91,6 +91,54 @@ func TestTargetsShareOneNodeWithoutOversubscribing(t *testing.T) {
 	}
 }
 
+// startRecorder records the pool ID of every start command sent through a link.
+type startRecorder struct {
+	fleet.Link
+
+	mu    sync.Mutex
+	pools []string
+}
+
+func (r *startRecorder) Send(ctx context.Context, cmd fleet.Command) error {
+	if cmd.Start != nil {
+		r.mu.Lock()
+		r.pools = append(r.pools, cmd.Start.PoolID)
+		r.mu.Unlock()
+	}
+
+	return r.Link.Send(ctx, cmd)
+}
+
+func (r *startRecorder) started() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]string(nil), r.pools...)
+}
+
+func TestTargetsSendNodesThePoolName(t *testing.T) {
+	t.Parallel()
+
+	h, ghA, ghB := newTargetsHarness(t)
+
+	rec := &startRecorder{}
+	h.wrapLink = func(l fleet.Link) fleet.Link { rec.Link = l; return rec }
+	h.addNode("n1", 8, 64, 0)
+
+	ghA.listener(t, ghA.ssID(t, "linux")).deliver(github.Message{Initial: true, Stats: stats(1)})
+	ghB.listener(t, ghB.ssID(t, "linux")).deliver(github.Message{Initial: true, Stats: stats(1)})
+
+	eventually(t, "one runner per organization", func() bool {
+		return h.states("org-a/linux")[runner.Ready] == 1 && h.states("org-b/linux")[runner.Ready] == 1
+	})
+
+	// A remote agent refuses a pool ID containing "/" (rpc.ValidateStart): the
+	// controller's "<target>/<pool>" must not reach nodes, the pool name does.
+	if got := rec.started(); len(got) != 2 || got[0] != "linux" || got[1] != "linux" {
+		t.Fatalf("pool IDs sent to the node: %q", got)
+	}
+}
+
 func TestTargetsShareCapacityFairly(t *testing.T) {
 	t.Parallel()
 

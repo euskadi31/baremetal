@@ -393,8 +393,11 @@ func (c *Controller) provision(ctx context.Context, l launch) {
 	c.persist(inst)
 	c.mu.Unlock()
 
+	// Nodes get the configured pool name, not the controller's pool ID: with
+	// several targets that ID is "<target>/<pool>", which agents refuse (they
+	// only use the name in their logs).
 	err = l.node.link.Send(ctx, fleet.Command{Start: &fleet.StartRunner{
-		RunnerID: inst.ID, PoolID: l.pool.cfg.Name, RunnerName: inst.RunnerName, Executor: l.pool.cfg.Executor,
+		RunnerID: inst.ID, PoolID: l.pool.ssName, RunnerName: inst.RunnerName, Executor: l.pool.cfg.Executor,
 		Image: l.pool.cfg.Image, RunnerVersion: c.cfg.Runner.Version, Resources: l.pool.cfg.Runner, JIT: jit.Config,
 	}})
 	if err != nil {
