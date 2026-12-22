@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type launchd struct{ o Options }
@@ -121,6 +122,14 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 	target := l.domain(sp) + "/" + LabelFor(sp.Name)
 	plist := l.plistPath(sp)
 	loaded := []string{"launchctl", "print", target}
+	bootout := []string{"launchctl", "bootout", target}
+	bootstrap := []string{"launchctl", "bootstrap", l.domain(sp), plist}
+
+	// bootout returns before the old instance has exited, and stopping its
+	// runners may take up to ExitTimeOut: loading the definition again
+	// meanwhile fails with "Bootstrap failed: 5: Input/output error".
+	unloaded := Action{Kind: KindWait, Desc: "wait until launchd has unloaded it", Argv: loaded,
+		Timeout: sp.StopGrace + 90*time.Second, Elevation: elev}
 
 	switch op {
 	case OpInstall:
@@ -139,28 +148,35 @@ func (l *launchd) Plan(op Op, sp Spec) ([]Action, error) {
 		acts = append(acts,
 			Action{Kind: KindWriteFile, Path: plist, Mode: 0o644, Content: RenderPlist(sp), Elevation: elev},
 			// If it is already loaded, reload so the new definition takes effect.
-			Action{Kind: KindExec, Desc: "unload old definition", If: loaded, Argv: []string{"launchctl", "bootout", target}, Elevation: elev},
-			Action{Kind: KindExec, Desc: "load updated definition", If: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
+			// Once: the load must follow the answer from before the unload.
+			Action{Kind: KindExec, Desc: "unload old definition", If: loaded, Once: "loaded", Argv: bootout, Elevation: elev},
+			unloaded,
+			Action{Kind: KindExec, Desc: "load updated definition", If: loaded, Once: "loaded", Argv: bootstrap, Elevation: elev},
 		)
 
 		return acts, nil
 	case OpUninstall:
 		return []Action{
-			{Kind: KindExec, Desc: "unload", If: loaded, Argv: []string{"launchctl", "bootout", target}, Elevation: elev},
+			{Kind: KindExec, Desc: "unload", If: loaded, Argv: bootout, Elevation: elev},
+			unloaded,
 			{Kind: KindRemove, Path: plist, Elevation: elev},
 		}, nil
 	case OpStart:
 		return []Action{
-			{Kind: KindExec, Desc: "load", Unless: loaded, Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
+			{Kind: KindExec, Desc: "load", Unless: loaded, Argv: bootstrap, Elevation: elev},
 			{Kind: KindExec, Desc: "start", Argv: []string{"launchctl", "kickstart", target}, Elevation: elev},
 		}, nil
 	case OpStop:
 		// Unloading is the only reliable stop: KeepAlive would restart a killed job.
-		return []Action{{Kind: KindExec, Desc: "stop (unload)", If: loaded, Argv: []string{"launchctl", "bootout", target}, Elevation: elev}}, nil
+		return []Action{{Kind: KindExec, Desc: "stop (unload)", If: loaded, Argv: bootout, Elevation: elev}, unloaded}, nil
 	case OpRestart:
+		// kickstart -k restarts the loaded job in place: launchd stops the old
+		// instance (SIGTERM, then ExitTimeOut) and starts the new one, with no
+		// moment where the service is unloaded. A definition change goes
+		// through install, which reloads.
 		return []Action{
-			{Kind: KindExec, Desc: "unload", If: loaded, Argv: []string{"launchctl", "bootout", target}, IgnoreError: true, Elevation: elev},
-			{Kind: KindExec, Desc: "load", Argv: []string{"launchctl", "bootstrap", l.domain(sp), plist}, Elevation: elev},
+			{Kind: KindExec, Desc: "restart", If: loaded, Argv: []string{"launchctl", "kickstart", "-k", target}, Elevation: elev},
+			{Kind: KindExec, Desc: "load", Unless: loaded, Argv: bootstrap, Elevation: elev},
 		}, nil
 	}
 

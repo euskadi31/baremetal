@@ -113,6 +113,67 @@ func TestDrainFlagFromDatabaseIsApplied(t *testing.T) {
 	eventually(t, "undrained node receives work", func() bool { return sn.starts() == 2 })
 }
 
+// A drain outlives a controller restart: the node reconnects to a controller
+// with nothing in memory, and must still get no work.
+func TestDrainSurvivesControllerRestart(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+	newScripted(t, h, "s1")
+
+	if err := h.c.Drain(h.ctx, "s1", true); err != nil {
+		t.Fatal(err)
+	}
+
+	h.cancel()
+	<-h.stopped
+
+	_ = h.store.Close()
+
+	h2 := newHarness(t, harnessOpts{dbPath: h.dbPath})
+	sn := newScripted(t, h2, "s1")
+
+	h2.listener("pool-a").deliver(github.Message{Initial: true, Stats: stats(2)})
+	h2.c.Tick(h2.ctx)
+
+	if sn.starts() != 0 {
+		t.Fatal("drained node received work after a controller restart")
+	}
+
+	stored, err := h2.store.GetNode(h2.ctx, "s1")
+	if err != nil || !stored.Draining {
+		t.Fatalf("stored drain flag lost: %+v %v", stored, err)
+	}
+
+	if err := h2.c.Drain(h2.ctx, "s1", false); err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "undrained node receives work", func() bool { return sn.starts() == 2 })
+}
+
+// A pool without max_runners takes what its nodes can host, and a new node
+// adds its runners without any change to the pool.
+func TestPoolWithoutMaxRunnersFillsItsNodes(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{pools: []config.Pool{testPool("pool-a", 0)}})
+	s1 := newScripted(t, h, "s1") // 8 CPUs: 4 runners of 2 CPUs
+	l := h.listener("pool-a")
+
+	l.deliver(github.Message{Initial: true, Stats: stats(10)})
+	eventually(t, "the node filled", func() bool { return s1.starts() == 4 })
+
+	if got := l.max.Load(); got != 4 {
+		t.Fatalf("advertised %d, want what the node hosts (4)", got)
+	}
+
+	s2 := newScripted(t, h, "s2")
+	h.c.Tick(h.ctx)
+	eventually(t, "the new node filled", func() bool { return s2.starts() == 4 })
+	eventually(t, "capacity grows with the fleet", func() bool { return l.max.Load() == 8 })
+}
+
 // A start accepted by the node after its reservation already expired must be undone.
 func TestLateStartAfterReservationExpiryIsStopped(t *testing.T) {
 	t.Parallel()

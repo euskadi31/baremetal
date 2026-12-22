@@ -258,6 +258,38 @@ func TestCapacity(t *testing.T) {
 	}
 }
 
+// Without a pool ceiling, the nodes decide: demand is not capped, and the
+// pool advertises what fits on every eligible node.
+func TestPoolWithoutCeiling(t *testing.T) {
+	t.Parallel()
+
+	p := pool()
+	p.Max, p.MinIdle = 0, 1
+
+	if got := Desired(p, 30); got != 31 {
+		t.Fatalf("Desired=%d want 31", got)
+	}
+
+	if got := Desired(p, 5*AutoMax); got != AutoMax {
+		t.Fatalf("Desired=%d want the AutoMax safety net", got)
+	}
+
+	nodes := []Node{node("a", 8, 64), node("b", 8, 64)} // 4 fit on each
+	if got := Capacity(nodes, p, 0, LeastLoaded); got != 8 {
+		t.Fatalf("Capacity=%d want 8", got)
+	}
+
+	// Adding a node adds its runners, with no change to the pool.
+	nodes = append(nodes, node("c", 4, 64))
+	if got := Capacity(nodes, p, 0, LeastLoaded); got != 10 {
+		t.Fatalf("Capacity=%d want 10", got)
+	}
+
+	if got := Capacity(nil, p, 3, LeastLoaded); got != 3 {
+		t.Fatalf("existing runners still count: %d", got)
+	}
+}
+
 // Competing pools on one node: each plan is computed against the same
 // snapshot, but ledger reservation (tested in resources) is what arbitrates.
 // Here we assert that concurrent use of the pure functions is race free.

@@ -27,6 +27,13 @@ func (c *Controller) AddNode(ctx context.Context, link fleet.Link) error {
 
 	now := c.clock.Now()
 
+	// The stored flag is the operator's decision: it must survive a controller
+	// restart, after which the node reconnects with no state in memory.
+	stored, storedErr := c.store.GetNode(ctx, info.ID)
+	if storedErr != nil && !errors.Is(storedErr, storage.ErrNotFound) {
+		c.log.Warn("read node flags", "node", info.ID, "error", storedErr)
+	}
+
 	c.mu.Lock()
 
 	prev := c.nodes[info.ID]
@@ -35,7 +42,10 @@ func (c *Controller) AddNode(ctx context.Context, link fleet.Link) error {
 		Capacity: info.Capacity, MaxRunners: info.MaxRunners, CPUOvercommit: info.CPUOvercommit, Clock: c.clock,
 	})
 
-	if prev != nil {
+	switch {
+	case storedErr == nil:
+		ns.draining = stored.Draining
+	case prev != nil:
 		ns.draining = prev.draining
 	}
 

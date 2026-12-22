@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/euskadi31/baremetal/internal/cachetrim"
 	"github.com/euskadi31/baremetal/internal/resources"
 )
 
@@ -326,6 +327,11 @@ func (c *Config) validateCacheLimits(v *validator) {
 		if home, err := os.UserHomeDir(); err == nil && insideDir(home, p) {
 			v.add(key+".path", "%q contains the home directory %s; name the cache directory itself", l.Path, home)
 		}
+
+		if kind := cachetrim.BuildTree(p); kind != "" {
+			v.add(key+".path", "%q is %s, not a cache: deleting some of its files breaks builds. "+
+				"Limit a cache whose files are independent instead, such as Bazel's --disk_cache or --repository_cache", l.Path, kind)
+		}
 	}
 }
 
@@ -411,15 +417,15 @@ func validatePool(v *validator, at string, p *Pool, ex ExecutorsConfig) {
 		v.add(at+".runner.memory", "%s is too small for a GitHub runner (minimum 256MiB)", p.Runner.Memory)
 	}
 
-	if p.MaxRunners < 1 {
-		v.add(at+".max_runners", "must be at least 1 (got %d)", p.MaxRunners)
+	if p.MaxRunners < 0 {
+		v.add(at+".max_runners", "must not be negative (got %d); omit it to let the nodes decide", p.MaxRunners)
 	}
 
 	if p.MinIdle < 0 {
 		v.add(at+".min_idle", "must not be negative")
 	}
 
-	if p.MinIdle > p.MaxRunners {
+	if p.MaxRunners > 0 && p.MinIdle > p.MaxRunners {
 		v.add(at+".min_idle", "min_idle (%d) must not exceed max_runners (%d)", p.MinIdle, p.MaxRunners)
 	}
 

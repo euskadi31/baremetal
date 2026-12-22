@@ -76,7 +76,9 @@ set protocol over raw HTTP.
 
 Pure functions, identical inputs ⇒ identical decisions.
 
-* **Desired runners** = `min(max_runners, TotalAssignedJobs + min_idle)`.
+* **Desired runners** = `min(max_runners, TotalAssignedJobs + min_idle)`. A pool without
+  `max_runners` is bounded by placement instead (runners start only where they fit), with a
+  safety net of 1000.
 * **Scale up** = `desired - current` where *current* counts runners that are reserved,
   preparing, starting, ready or running. An exited runner whose job GitHub still counts
   (its `JobCompleted` message has not arrived; bounded by a 2-minute grace) is not

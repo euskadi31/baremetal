@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -784,6 +786,36 @@ func TestCacheTrimKeepsRecentFilesWhileJobsRun(t *testing.T) {
 
 	if cacheSize(t, cache) != 0 {
 		t.Fatal("an idle machine keeps its cache over the limit")
+	}
+}
+
+// A build tree inside a limited cache is reported once, not at every trim.
+func TestCacheTrimReportsABuildTreeOnce(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil)
+	cache := filepath.Join(t.TempDir(), "cache")
+	h.a.cfg.Caches = []CacheLimit{{Path: cache, MaxSize: 50}} // set after New: no background loop
+
+	var logs bytes.Buffer
+
+	h.a.log = slog.New(slog.NewTextHandler(&logs, nil))
+
+	fillCache(t, filepath.Join(cache, "bazel-output"), "f", 3, 3*time.Hour)
+
+	if err := os.WriteFile(filepath.Join(cache, "bazel-output", "DO_NOT_BUILD_HERE"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h.a.trimCaches(context.Background())
+	h.a.trimCaches(context.Background())
+
+	if n := strings.Count(logs.String(), "leaves a build tree alone"); n != 1 {
+		t.Fatalf("reported %d times:\n%s", n, logs.String())
+	}
+
+	if got := cacheSize(t, filepath.Join(cache, "bazel-output")); got != 300 {
+		t.Fatalf("the build tree was trimmed: %d of its 300 bytes left", got)
 	}
 }
 

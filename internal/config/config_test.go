@@ -137,7 +137,9 @@ func TestValidate(t *testing.T) {
 		{"bad arch", mutate(func(c *Config) { c.Pools[0].Arch = "riscv" }), "pools[0].arch"},
 		{"zero resources", mutate(func(c *Config) { c.Pools[0].Runner = resources.Spec{} }), "must all be positive"},
 		{"tiny memory", mutate(func(c *Config) { c.Pools[0].Runner.Memory = 64 * resources.MiB }), "too small"},
-		{"zero max", mutate(func(c *Config) { c.Pools[0].MaxRunners = 0 }), "max_runners"},
+		{"no max: the nodes decide", mutate(func(c *Config) { c.Pools[0].MaxRunners = 0 }), ""},
+		{"min idle without max", mutate(func(c *Config) { c.Pools[0].MaxRunners, c.Pools[0].MinIdle = 0, 3 }), ""},
+		{"negative max", mutate(func(c *Config) { c.Pools[0].MaxRunners = -1 }), "max_runners"},
 		{"min > max", mutate(func(c *Config) { c.Pools[0].MinIdle = 9 }), "must not exceed max_runners"},
 		{"negative min", mutate(func(c *Config) { c.Pools[0].MinIdle = -1 }), "must not be negative"},
 		{"blank label", mutate(func(c *Config) { c.Pools[0].Labels = []string{" "} }), "labels must not be blank"},
@@ -469,6 +471,21 @@ func TestValidateCacheLimits(t *testing.T) {
 		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "home directory") {
 			t.Errorf("home: %v", err)
 		}
+	}
+
+	// A Bazel output base is a build tree, not a cache.
+	outputBase := filepath.Join(base, "caches", "bazel-output")
+	if err := os.MkdirAll(outputBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(outputBase, "DO_NOT_BUILD_HERE"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.Cache.Limits = []CacheLimit{{Path: outputBase, MaxSize: resources.GiB}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "a Bazel output base, not a cache") {
+		t.Errorf("output base: %v", err)
 	}
 }
 
