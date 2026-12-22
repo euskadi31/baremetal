@@ -6,6 +6,29 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-23
+
+### Added
+
+* `pools[].max_runners` is optional. Omitted (or `0`), a pool takes as many runners as its eligible nodes can host,
+  each node bounded by its own `node.reserve` and `node.max_runners`: adding a machine adds runners without raising a
+  ceiling on the controller. A set `max_runners` works as before. `status` and `pools list` show `auto`.
+
+### Fixed
+
+* `cache.limits` broke builds when it covered a build tool's working tree: deleting the least recently used files of
+  a Bazel output base removed sources Bazel still believed fetched (`couldn't find file .../src/lib.rs`). A Bazel
+  output base (`DO_NOT_BUILD_HERE`) or a Cargo target directory (`.rustc_info.json`) is now refused as a limit's path
+  by `config validate`, and left whole, with a warning, when it sits inside a limited directory. The documentation now
+  says which caches suit a limit (Bazel's `--disk_cache` and `--repository_cache`, `ccache`, `sccache`, `GOCACHE`)
+  and which do not (output bases, Cargo `target`, `DerivedData`, `GOMODCACHE`, downloaded tools).
+* macOS: `baremetal service restart` could leave the agent stopped (`Bootstrap failed: 5: Input/output error`):
+  `launchctl bootout` returns before the old instance has exited, and loading it again meanwhile fails. `restart` now
+  restarts the job in place (`launchctl kickstart -k`); `install`, `stop` and `uninstall` wait until launchd has
+  unloaded it, and reinstalling a loaded agent loads the new definition again.
+* A node drained with `nodes drain` received work again after a controller restart: the reconnecting node was
+  registered as not draining. The stored flag now survives restarts and reconnects.
+
 ## [0.1.4] - 2026-12-22
 
 ### Fixed
