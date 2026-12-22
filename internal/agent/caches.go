@@ -70,6 +70,10 @@ func (a *Agent) kickTrim() {
 // it may delete any file; a runner starting meanwhile interrupts it. While
 // runners are active it keeps the files used in the last hour.
 func (a *Agent) trimCaches(ctx context.Context) {
+	if a.trimWarned == nil {
+		a.trimWarned = map[string]bool{}
+	}
+
 	a.mu.Lock()
 	busy := len(a.runners) > 0
 
@@ -96,6 +100,14 @@ func (a *Agent) trimCaches(ctx context.Context) {
 		res, err := cachetrim.Trim(ctx, c.Path, c.MaxSize, keepSince)
 
 		log := a.log.With("path", c.Path, "limit", c.MaxSize.Human())
+
+		for _, sk := range res.Skipped {
+			if !a.trimWarned[sk.Path] {
+				a.trimWarned[sk.Path] = true
+				log.Warn("cache limit leaves a build tree alone: deleting some of its files would break builds; limit the tool's own caches instead",
+					"tree", sk.Path, "kind", sk.Kind)
+			}
+		}
 
 		if res.Files > 0 {
 			log.Info("cache trimmed", "size", res.Size.Human(), "removed", res.Removed.Human(), "files", res.Files, "now", res.After().Human())

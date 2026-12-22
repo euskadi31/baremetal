@@ -217,18 +217,32 @@ See [executors.md](executors.md) for what each executor does and does not isolat
 | `limits` | Shared caches of this machine kept under a size: a list of `{path, max_size}`. See below. |
 
 Everything a job writes inside its runner directory (workspace, `HOME`, `TMPDIR`) is deleted when the job ends. Caches
-your workflows keep elsewhere on purpose, to be reused by the next jobs (a Bazel disk or repository cache,
-`~/Library/Caches/<tool>`, Xcode's `DerivedData`, ...), are not: they grow until the disk is full. `cache.limits`
-bounds them without wiping them:
+your workflows keep elsewhere on purpose, to be reused by the next jobs, are not: they grow until the disk is full.
+`cache.limits` bounds them without wiping them:
 
 ```yaml
 cache:
   limits:
-    - path: /Users/ci/Library/Caches/belza-ci
-      max_size: 60GiB
-    - path: /Users/ci/Library/Developer/Xcode/DerivedData
-      max_size: 30GiB
+    - path: /Users/ci/Library/Caches/ci/bazel-disk-cache        # bazel --disk_cache
+      max_size: 40GiB
+    - path: /Users/ci/Library/Caches/ci/bazel-repository-cache  # bazel --repository_cache
+      max_size: 10GiB
 ```
+
+**Point it only at caches whose files are independent.** Trimming deletes files one by one, which is safe only where
+each file is a separate entry that the tool fetches or rebuilds when it is missing: Bazel's `--disk_cache` and
+`--repository_cache`, `ccache`, `sccache`, Go's build cache (`GOCACHE`).
+
+It is **not** safe for a build tool's working tree, where files depend on each other: a Bazel output base
+(`--output_base`, `--output_user_root`), a Cargo `target` directory, Xcode's `DerivedData`, the Go module cache
+(`GOMODCACHE`), or a directory of downloaded tools. The tool keeps believing that the sources it fetched or the
+outputs it built are present, and the next builds fail ("couldn't find file", a tool that looks installed but is
+missing) until the whole tree is wiped. Bound those with the tool itself (`bazel clean --expunge`, `cargo clean`), or
+remove the whole directory while no job runs.
+
+Baremetal recognizes two of them: a Bazel output base (it holds a `DO_NOT_BUILD_HERE` file) and a Cargo target
+directory (`.rustc_info.json`). `config validate` refuses one as a limit's `path`, and when one sits inside a limited
+directory, the agent leaves it whole, does not count it toward `max_size`, and logs a warning once.
 
 The agent measures each directory when it starts, after every job and every 15 minutes. Over `max_size`, it deletes
 the files used least recently (access or modification time, whichever is later) until the directory is back to 90% of
@@ -240,10 +254,8 @@ the files used least recently (access or modification time, whichever is later) 
 * Only files are deleted, never directories, and symbolic links are deleted without following them.
 * The path must be a dedicated cache directory: trimming deletes its files. It must be absolute, and must neither be a
   file system root, contain your home directory, nor contain or sit inside `data_dir`, `node.work_dir` or
-  `runner.cache_dir` (validated).
+  `runner.cache_dir`, nor be a Bazel output base or a Cargo target directory (validated).
 * The setting belongs to the machine: on a fleet, put it in the configuration of the node that holds the cache.
-* Tools that keep an index of their cache (Bazel's disk cache, `ccache`, `sccache`, Gradle) treat a deleted entry as a
-  miss. A tool that requires its whole cache to be present is better bounded by its own options.
 
 ### `observability`
 
@@ -281,7 +293,8 @@ CLI flags win over environment variables (`--config`, `run --mode`, ...).
 * `node.cpu_overcommit` is `0` or `>= 1`; reserves and caps not negative.
 * `controller.listen`, `observability.metrics_listen` must be `host:port`.
 * `cache.persistent_paths` must not be inside `node.work_dir`.
-* `cache.limits[]`: an absolute, dedicated cache directory listed once, with a positive `max_size`.
+* `cache.limits[]`: an absolute, dedicated cache directory listed once, with a positive `max_size`; not a Bazel output
+  base or a Cargo target directory.
 * `executors.user.account` required (and unprivileged) when a pool uses the `user` executor.
 
 ## Versioning and migration

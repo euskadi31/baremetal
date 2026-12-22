@@ -470,6 +470,21 @@ func TestValidateCacheLimits(t *testing.T) {
 			t.Errorf("home: %v", err)
 		}
 	}
+
+	// A Bazel output base is a build tree, not a cache.
+	outputBase := filepath.Join(base, "caches", "bazel-output")
+	if err := os.MkdirAll(outputBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(outputBase, "DO_NOT_BUILD_HERE"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c.Cache.Limits = []CacheLimit{{Path: outputBase, MaxSize: resources.GiB}}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "a Bazel output base, not a cache") {
+		t.Errorf("output base: %v", err)
+	}
 }
 
 func TestCacheLimitsYAML(t *testing.T) {

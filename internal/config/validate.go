@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/euskadi31/baremetal/internal/cachetrim"
 	"github.com/euskadi31/baremetal/internal/resources"
 )
 
@@ -325,6 +326,11 @@ func (c *Config) validateCacheLimits(v *validator) {
 
 		if home, err := os.UserHomeDir(); err == nil && insideDir(home, p) {
 			v.add(key+".path", "%q contains the home directory %s; name the cache directory itself", l.Path, home)
+		}
+
+		if kind := cachetrim.BuildTree(p); kind != "" {
+			v.add(key+".path", "%q is %s, not a cache: deleting some of its files breaks builds. "+
+				"Limit a cache whose files are independent instead, such as Bazel's --disk_cache or --repository_cache", l.Path, kind)
 		}
 	}
 }

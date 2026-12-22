@@ -217,3 +217,53 @@ func TestTarget(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// A Bazel output base or a Cargo target directory inside a cache is left
+// whole: deleting the oldest of its files breaks the next builds.
+func TestTrimLeavesBuildTreesAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	old := time.Now().Add(-48 * time.Hour)
+
+	cas := filepath.Join(dir, "disk-cache", "cas", "f")
+	put(t, cas, 100, time.Now())
+
+	bazel := filepath.Join(dir, "bazel-output")
+	put(t, filepath.Join(bazel, "DO_NOT_BUILD_HERE"), 10, old)
+	src := filepath.Join(bazel, "external", "crate", "src", "lib.rs")
+	put(t, src, 1000, old)
+
+	cargo := filepath.Join(dir, "cargo-target")
+	put(t, filepath.Join(cargo, ".rustc_info.json"), 10, old)
+	out := filepath.Join(cargo, "debug", "build", "x", "out", "bindings.rs")
+	put(t, out, 1000, old)
+
+	res, err := Trim(context.Background(), dir, 50, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !exists(src) || !exists(out) {
+		t.Fatal("a file of a build tree was deleted")
+	}
+
+	if exists(cas) || res.Size != 100 || res.Files != 1 {
+		t.Fatalf("the cache itself must still be trimmed, without counting the build trees: %+v", res)
+	}
+
+	got := map[string]string{}
+	for _, s := range res.Skipped {
+		got[filepath.Base(s.Path)] = s.Kind
+	}
+
+	if got["bazel-output"] != "a Bazel output base" || got["cargo-target"] != "a Cargo target directory" || len(got) != 2 {
+		t.Fatalf("skipped: %+v", res.Skipped)
+	}
+
+	// Pointed at a build tree itself, Trim deletes nothing.
+	res, err = Trim(context.Background(), bazel, 1, time.Time{})
+	if err != nil || res.Files != 0 || len(res.Skipped) != 1 || res.Skipped[0].Path != bazel || !exists(src) {
+		t.Fatalf("%+v %v", res, err)
+	}
+}

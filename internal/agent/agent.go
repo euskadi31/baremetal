@@ -83,6 +83,9 @@ type Agent struct {
 
 	trimKick chan struct{}      // nil without configured caches
 	trimStop context.CancelFunc // interrupts an idle-time trim; guarded by mu
+	// trimWarned remembers the build trees already reported, so each is
+	// reported once rather than at every trim. Used by the trim loop only.
+	trimWarned map[string]bool
 }
 
 type local struct {
