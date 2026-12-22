@@ -349,13 +349,18 @@ func TestLaunchdPlans(t *testing.T) {
 		t.Fatalf("%+v", stop)
 	}
 
+	if acts[3].Kind != KindWait || acts[2].Once == "" || acts[4].Once != acts[2].Once {
+		t.Fatalf("reload must wait for the unload and load on the answer from before it: %+v", acts[2:])
+	}
+
 	restart, _ := m.Plan(OpRestart, sp)
-	if len(restart) != 2 || !restart[0].IgnoreError {
-		t.Fatalf("%+v", restart)
+	if len(restart) != 2 || strings.Join(restart[0].Argv, " ") != "launchctl kickstart -k gui/501/tools.baremetal.baremetal" ||
+		len(restart[0].If) == 0 || len(restart[1].Unless) == 0 {
+		t.Fatalf("restart must restart in place, and only load a service that is not loaded: %+v", restart)
 	}
 
 	un, _ := m.Plan(OpUninstall, sp)
-	if un[1].Kind != KindRemove {
+	if len(un) != 3 || un[1].Kind != KindWait || un[2].Kind != KindRemove {
 		t.Fatalf("%+v", un)
 	}
 }

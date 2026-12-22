@@ -131,7 +131,13 @@ const (
 	KindMkdir     ActionKind = "mkdir"
 	KindExec      ActionKind = "exec"
 	KindFunc      ActionKind = "call"
+	// KindWait repeats Argv until it fails, for at most Timeout: it waits for
+	// something to be gone, such as a service launchd is still unloading.
+	KindWait ActionKind = "wait"
 )
+
+// waitPoll is how often a KindWait action repeats its probe.
+const waitPoll = 200 * time.Millisecond
 
 // Action is one step of a plan.
 type Action struct {
@@ -145,6 +151,13 @@ type Action struct {
 	// exits 0 (If) or non-zero (Unless).
 	If     []string
 	Unless []string
+	// Once names the If/Unless probe's answer for the whole plan: the first
+	// action with this name runs the probe, later ones reuse its answer. A
+	// reload needs it: "load again" must know whether the service was loaded
+	// before "unload" ran, not after.
+	Once string
+	// Timeout bounds a KindWait action.
+	Timeout time.Duration
 	// IgnoreError makes failure non-fatal (e.g. stopping a service that is not running).
 	IgnoreError bool
 	// Elevation, when set, is the message explaining why root/administrator
@@ -198,11 +211,16 @@ func (a Action) Describe() string {
 
 	cond := ""
 
+	when := ""
+	if a.Once != "" {
+		when = " at the start"
+	}
+
 	switch {
 	case len(a.If) > 0:
-		cond = " (only if `" + strings.Join(a.If, " ") + "` succeeds)"
+		cond = " (only if `" + strings.Join(a.If, " ") + "` succeeds" + when + ")"
 	case len(a.Unless) > 0:
-		cond = " (unless `" + strings.Join(a.Unless, " ") + "` succeeds)"
+		cond = " (unless `" + strings.Join(a.Unless, " ") + "` succeeds" + when + ")"
 	}
 
 	switch a.Kind {
@@ -218,6 +236,8 @@ func (a Action) Describe() string {
 		fmt.Fprintf(&b, "remove %s%s\n", a.Path, cond)
 	case KindExec:
 		fmt.Fprintf(&b, "run: %s%s\n", strings.Join(a.Argv, " "), cond)
+	case KindWait:
+		fmt.Fprintf(&b, "%s: wait until `%s` fails (at most %s)%s\n", a.Desc, strings.Join(a.Argv, " "), a.Timeout, cond)
 	default:
 		fmt.Fprintf(&b, "%s%s\n", a.Desc, cond)
 	}
@@ -253,8 +273,10 @@ func Apply(ctx context.Context, actions []Action, o ApplyOptions) error {
 		r = ExecRunner()
 	}
 
+	once := map[string]bool{}
+
 	for _, a := range actions {
-		if skip, err := shouldSkip(ctx, r, a); err != nil {
+		if skip, err := shouldSkip(ctx, r, a, once); err != nil {
 			return err
 		} else if skip {
 			continue
@@ -275,20 +297,52 @@ func firstLine(s string) string {
 	return l
 }
 
-func shouldSkip(ctx context.Context, r Runner, a Action) (bool, error) {
+func shouldSkip(ctx context.Context, r Runner, a Action, once map[string]bool) (bool, error) {
+	probe := a.If
+	if len(probe) == 0 {
+		probe = a.Unless
+	}
+
+	if len(probe) == 0 {
+		return false, nil
+	}
+
+	ok, seen := once[a.Once]
+	if a.Once == "" || !seen {
+		_, err := r.Run(ctx, probe)
+		ok = err == nil
+
+		if a.Once != "" {
+			once[a.Once] = ok
+		}
+	}
+
 	if len(a.If) > 0 {
-		_, err := r.Run(ctx, a.If)
-
-		return err != nil, nil
+		return !ok, nil
 	}
 
-	if len(a.Unless) > 0 {
-		_, err := r.Run(ctx, a.Unless)
+	return ok, nil
+}
 
-		return err == nil, nil
+// waitUntilFails repeats argv until it fails or timeout passes.
+func waitUntilFails(ctx context.Context, r Runner, argv []string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	tick := time.NewTicker(waitPoll)
+	defer tick.Stop()
+
+	for {
+		if _, err := r.Run(ctx, argv); err != nil && ctx.Err() == nil {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("`%s` still succeeds after %s", strings.Join(argv, " "), timeout)
+		case <-tick.C:
+		}
 	}
-
-	return false, nil
 }
 
 func applyOne(ctx context.Context, r Runner, a Action) error {
@@ -316,6 +370,8 @@ func applyOne(ctx context.Context, r Runner, a Action) error {
 		return nil
 	case KindFunc:
 		return a.Fn(ctx)
+	case KindWait:
+		return waitUntilFails(ctx, r, a.Argv, a.Timeout)
 	}
 
 	return fmt.Errorf("unknown action kind %q", a.Kind)
