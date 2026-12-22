@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -157,7 +158,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 			gh = "connected"
 		}
 
-		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\n", p.Name, p.RunsOn, p.ScaleSetID, gh, p.AssignedJobs, p.Desired, p.Starting, p.Idle, p.Running, p.Max)
+		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", p.Name, p.RunsOn, p.ScaleSetID, gh, p.AssignedJobs, p.Desired, p.Starting, p.Idle, p.Running, maxRunnersLabel(p.Max))
 	}
 
 	_ = tw.Flush()
@@ -412,7 +413,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 					id = fmt.Sprint(r.ScaleSetID)
 				}
 
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s/%s\t%s\t%d\t%d\t%s/%s/%s\n", r.Name, r.GitHub, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, r.MaxRunners, r.CPU, r.Memory, r.Disk)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s/%s\t%s\t%d\t%s\t%s/%s/%s\n", r.Name, r.GitHub, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, maxRunnersLabel(r.MaxRunners), r.CPU, r.Memory, r.Disk)
 			}
 
 			return tw.Flush()
@@ -579,4 +580,13 @@ func configTargets(cfg *config.Config) string {
 	}
 
 	return strings.Join(urls, ", ")
+}
+
+// maxRunnersLabel shows a pool ceiling; 0 is no ceiling, decided by the nodes.
+func maxRunnersLabel(n int) string {
+	if n == 0 {
+		return "auto"
+	}
+
+	return strconv.Itoa(n)
 }

@@ -136,9 +136,13 @@ type Pool struct {
 	Arch     string   `yaml:"arch"`
 	Executor string   `yaml:"executor"`
 	// Runner is the hard reservation per runner instance.
-	Runner     resources.Spec `yaml:"runner"`
-	MinIdle    int            `yaml:"min_idle"`
-	MaxRunners int            `yaml:"max_runners"`
+	Runner  resources.Spec `yaml:"runner"`
+	MinIdle int            `yaml:"min_idle"`
+	// MaxRunners caps the pool's concurrent runners, for each GitHub target
+	// it serves. Zero (or omitted) means no pool ceiling: as many as the
+	// eligible nodes can host, each node bounded by its own reserve and
+	// max_runners.
+	MaxRunners int `yaml:"max_runners"`
 	// Nodes restricts placement to the named nodes. Empty means any match.
 	Nodes []string `yaml:"nodes"`
 	// NodeSelector requires matching node labels.

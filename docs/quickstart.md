@@ -67,7 +67,7 @@ baremetal status
 
 You should see the pool, GitHub `connected`, a runner starting, becoming running, and then
 disappearing when the job ends (each runner serves exactly one job). Several jobs queued
-at once run concurrently, up to the pool's `max_runners` and the machine's free resources;
+at once run concurrently, up to the machine's free resources (and the pool's `max_runners`, if set);
 extra jobs simply wait in GitHub's queue.
 
 Other useful commands: `baremetal runners list [--all]`, `baremetal pools list`,

@@ -116,7 +116,7 @@ pools:
 **Sharing is fair.** When the organizations want more runners than the fleet can host, free capacity goes one
 runner at a time to the organization with the fewest active runners of that pool, and a slot freed by a finished
 job goes to an organization that is waiting rather than back to the busiest one. A burst in one organization
-cannot starve the others. `pools[].max_runners` applies to each organization separately.
+cannot starve the others. `pools[].max_runners`, when set, applies to each organization separately.
 
 `baremetal init --add --github <url>` adds a target to an existing configuration: it converts a single-target file
 to this form (keeping a `.bak`), verifies the credentials, registers the scale sets in the new organization and
@@ -165,8 +165,8 @@ when it has room once more (`baremetal status` then shows little or no free capa
 | `arch` | host arch | `amd64`, `arm64` |
 | `executor` | `native` | `native`, `user`, `container`. `sandbox`, `microvm`, `vm` are **reserved and rejected** with an explicit error: Baremetal never silently falls back to another isolation level. |
 | `runner.cpu` / `.memory` / `.disk` | required | The hard reservation per runner. All three must be positive; memory at least 256 MiB. |
-| `min_idle` | `0` | Idle runners kept warm (`0` = scale to zero). Must be `<= max_runners`. |
-| `max_runners` | required (>= 1) | Upper bound for the pool. |
+| `min_idle` | `0` | Idle runners kept warm (`0` = scale to zero). Must be `<= max_runners` when that is set. |
+| `max_runners` | `0` (none) | Optional ceiling on the pool's concurrent runners, for each organization or repository it serves. Omitted or `0`: as many as the eligible nodes can host, each node bounded by its own `node.reserve` and `node.max_runners`, so adding a machine adds runners without touching the pool. Set it to bound a pool on purpose (a shared service, a licence). |
 | `nodes` | any | Restrict placement to these node names. |
 | `node_selector` | - | Require these node labels. |
 | `image` | executor default | OCI image for `container` pools. |
@@ -289,7 +289,8 @@ CLI flags win over environment variables (`--config`, `run --mode`, ...).
 * `pools[].targets` must name existing targets.
 * At least one pool (outside agent mode); unique, well-formed names.
 * `os`/`arch`/`executor` known; `container` only on `linux` pools; `user` not on Windows; reserved executors rejected.
-* Positive per-runner resources; `max_runners >= 1`; `0 <= min_idle <= max_runners`.
+* Positive per-runner resources; `max_runners >= 0` (`0` = no pool ceiling); `min_idle >= 0`, and
+  `<= max_runners` when that is set.
 * `node.cpu_overcommit` is `0` or `>= 1`; reserves and caps not negative.
 * `controller.listen`, `observability.metrics_listen` must be `host:port`.
 * `cache.persistent_paths` must not be inside `node.work_dir`.
