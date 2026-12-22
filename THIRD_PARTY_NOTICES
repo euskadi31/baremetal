@@ -56,7 +56,7 @@ SOFTWARE.
 <http://www.opensource.org/licenses/mit-license.php>
 
 ------------------------------------------------------------------------
-github.com/golang-jwt/jwt/v5 v5.3.1 (MIT)
+github.com/golang-jwt/jwt/v5 v5.4.0 (MIT)
 ------------------------------------------------------------------------
 Copyright (c) 2012 Dave Grijalva
 Copyright (c) 2021 golang-jwt maintainers
@@ -615,7 +615,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-golang.org/x/sys v0.50.0 (BSD-3-Clause)
+golang.org/x/sys v0.51.0 (BSD-3-Clause)
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors.
 
@@ -646,7 +646,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-golang.org/x/term v0.48.0 (BSD-3-Clause)
+golang.org/x/term v0.49.0 (BSD-3-Clause)
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors.
 
@@ -708,7 +708,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-google.golang.org/genproto/googleapis/rpc v0.0.0-20260819154853-08b0e4226688 (Apache-2.0)
+google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 (Apache-2.0)
 ------------------------------------------------------------------------
 
                                  Apache License
@@ -914,7 +914,7 @@ google.golang.org/genproto/googleapis/rpc v0.0.0-20260819154853-08b0e4226688 (Ap
    limitations under the License.
 
 ------------------------------------------------------------------------
-google.golang.org/grpc v1.85.0 (Apache-2.0)
+google.golang.org/grpc v1.86.0 (Apache-2.0)
 ------------------------------------------------------------------------
 
                                  Apache License
@@ -1298,7 +1298,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-modernc.org/sqlite v1.62.0 (BSD-3-Clause)
+modernc.org/sqlite v1.64.0 (BSD-3-Clause)
 ------------------------------------------------------------------------
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
