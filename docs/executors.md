@@ -149,6 +149,15 @@ executors:
 Each opt-in logs a security warning at every runner start. Rootless Docker/Podman reduces
 the blast radius.
 
+With `mount_docker_socket`, the jobs' containers are created by the **host** daemon, which
+resolves every path on the host: a job container's workspace (`container:`), `docker run -v`
+and Compose bind mounts name paths of the runner. Baremetal therefore mounts the runner's
+workspace volume at its own host path (its `Mountpoint`, e.g.
+`/var/lib/docker/volumes/baremetal-<id>/_data`) and sets the runner's work folder there (the
+`workFolder` of the JIT configuration): the workspace has the same path for the runner and for
+the daemon. Paths outside the workspace (the runner's home, `/tmp`) still exist only in the
+runner's container.
+
 ### Limits of this implementation
 
 * The agent still clones the runner distribution into the instance directory for every
