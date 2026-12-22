@@ -814,8 +814,8 @@ func TestCacheTrimReportsABuildTreeOnce(t *testing.T) {
 		t.Fatalf("reported %d times:\n%s", n, logs.String())
 	}
 
-	if cacheSize(t, cache) == 0 {
-		t.Fatal("the build tree was trimmed")
+	if got := cacheSize(t, filepath.Join(cache, "bazel-output")); got != 300 {
+		t.Fatalf("the build tree was trimmed: %d of its 300 bytes left", got)
 	}
 }
 
