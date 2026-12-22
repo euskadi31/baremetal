@@ -6,11 +6,22 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-22
+
 ### Fixed
 
 * With several targets (`targets:`), runners never started on a remote node (`send start to node ...: invalid
   message: bad pool id`): the controller sent agents its `<target>/<pool>` pool ID, which they refuse. It now sends
   the pool name. Runners on the controller's own machine were not affected.
+* Container executor with `mount_docker_socket`: jobs that use the host's Docker daemon (`container:`, `services:`,
+  `docker run -v`, Compose bind mounts) name paths of the runner's workspace, which the daemon resolves on the host,
+  where they did not exist. The workspace volume is now mounted at its own host path and the runner works there, so
+  the job and the daemon see the same paths.
+
+### Changed
+
+* Dependencies: `google.golang.org/grpc` 1.86.0, `modernc.org/sqlite` 1.64.0, `github.com/golang-jwt/jwt/v5` 5.4.0,
+  `golang.org/x/sys` 0.51.0, `golang.org/x/term` 0.49.0.
 
 ### Security
 
