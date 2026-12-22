@@ -155,7 +155,7 @@ func TestDoctorConfigProblems(t *testing.T) {
 	}
 
 	env = goodEnv(t)
-	env.Cfg.Pools[0].MaxRunners = 0
+	env.Cfg.Pools[0].MaxRunners = -1
 
 	r := byName(RunDoctor(context.Background(), env), "configuration")
 	if r.Status != StatusFail || !strings.Contains(r.Detail, "max_runners") {
