@@ -81,6 +81,9 @@ linux_gates() {
       # git status): rebuild it, or go cannot stamp VCS info into test binaries.
       git -C /home/ci/src status >/dev/null 2>&1 || { rm -f /home/ci/src/.git/index /home/ci/src/.git/index.lock; git -C /home/ci/src read-tree HEAD; }
       chown -R ci /home/ci/src
+      # The shared module cache belongs to root: fill it before the non-root
+      # tests, which cannot download a new dependency into it.
+      (cd /home/ci/src && go mod download)
       echo "== linux, non-root: go test -race (CI unit/race job)"
       su ci -c "cd /home/ci/src && GOMODCACHE=/go/pkg/mod GOCACHE=/home/ci/.cache GOFLAGS=-mod=readonly /usr/local/go/bin/go test -race -count=1 ./..."
       echo "== linux, non-root: coverage thresholds"
