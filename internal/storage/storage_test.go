@@ -243,6 +243,15 @@ func TestScaleSetsNodesAndAttempts(t *testing.T) {
 		t.Fatal("draining not stored")
 	}
 
+	// A later registration (reconnect, re-enrollment) must not undo the drain.
+	if err := s.PutNode(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ = s.GetNode(ctx, "n1"); !got.Draining {
+		t.Fatal("a node registration cleared the stored drain flag")
+	}
+
 	if err := s.SetDraining(ctx, "ghost", true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("got %v", err)
 	}

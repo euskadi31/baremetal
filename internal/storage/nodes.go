@@ -29,6 +29,8 @@ type Node struct {
 }
 
 // PutNode upserts a node registration (enrollment time is preserved on update).
+// The draining flag is only written on insert: afterwards SetDraining owns it,
+// so a reconnect or a re-enrollment never undoes an operator's drain.
 func (s *Store) PutNode(ctx context.Context, n Node) error {
 	ex, _ := json.Marshal(n.Executors)
 	lb, _ := json.Marshal(n.Labels)
@@ -37,7 +39,7 @@ func (s *Store) PutNode(ctx context.Context, n Node) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO nodes(id,name,os,arch,executors,labels,capacity,max_runners,draining,cert_fp,enrolled_at,last_seen)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET name=excluded.name,os=excluded.os,arch=excluded.arch,executors=excluded.executors,
-		labels=excluded.labels,capacity=excluded.capacity,max_runners=excluded.max_runners,draining=excluded.draining,
+		labels=excluded.labels,capacity=excluded.capacity,max_runners=excluded.max_runners,
 		cert_fp=CASE WHEN excluded.cert_fp='' THEN nodes.cert_fp ELSE excluded.cert_fp END,last_seen=excluded.last_seen`,
 		n.ID, n.Name, n.OS, n.Arch, string(ex), string(lb), string(cp), n.MaxRunners, boolInt(n.Draining), n.CertFP, ts(n.EnrolledAt), ts(n.LastSeen))
 
