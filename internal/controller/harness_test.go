@@ -194,6 +194,9 @@ type harness struct {
 	dbPath  string
 	nodes   map[string]*testNode
 	stopped chan struct{}
+	// wrapLink, when set, wraps the link of the next nodes added (to observe
+	// what the controller sends them).
+	wrapLink func(fleet.Link) fleet.Link
 }
 
 type testNode struct {
@@ -333,7 +336,12 @@ func (h *harness) addNode(id string, cpus int, memGiB int, maxRunners int) *test
 		h.t.Fatal(err)
 	}
 
-	if err := h.c.AddNode(h.ctx, pipe); err != nil {
+	var link fleet.Link = pipe
+	if h.wrapLink != nil {
+		link = h.wrapLink(pipe)
+	}
+
+	if err := h.c.AddNode(h.ctx, link); err != nil {
 		h.t.Fatal(err)
 	}
 

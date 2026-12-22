@@ -6,6 +6,18 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+* With several targets (`targets:`), runners never started on a remote node (`send start to node ...: invalid
+  message: bad pool id`): the controller sent agents its `<target>/<pool>` pool ID, which they refuse. It now sends
+  the pool name. Runners on the controller's own machine were not affected.
+
+### Security
+
+* Built with Go 1.27.5, which fixes six vulnerabilities of the standard library reported by govulncheck in
+  `net/http`, `net/http/httputil`, `mime/multipart` and `encoding/json` (GO-2026-7037, GO-2026-7038, GO-2026-7039,
+  GO-2026-7049, GO-2026-7051, GO-2026-7052), and with `golang.org/x/net` 0.64.0, which fixes GO-2026-7051 there too.
+
 ## [0.1.3] - 2026-12-10
 
 ### Added
