@@ -148,6 +148,19 @@ func newHarness(t *testing.T, mutate func(*Config)) *harness {
 		t.Fatal(err)
 	}
 
+	// Stop the runners and wait for them before the temporary directory is
+	// removed: a runner process that is still alive keeps its directory in
+	// use, and Windows refuses to delete it ("The directory is not empty").
+	// Cleanups run last in, first out, so this one runs before TempDir's.
+	t.Cleanup(func() {
+		sctx, scancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer scancel()
+
+		if err := a.Shutdown(sctx); err != nil {
+			t.Errorf("agent shutdown: %v", err)
+		}
+	})
+
 	return &harness{a: a, col: col, root: cfg.WorkRoot, diag: cfg.DiagDir}
 }
 
