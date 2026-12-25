@@ -185,6 +185,7 @@ func RunControllerCore(ctx context.Context, cfg *config.Config, deps ControllerD
 	log.Info("baremetal controller started", "version", deps.Config.Version, "github", targetURLs(deps.Config.Targets),
 		"agents_listen", lis.Addr().String(), "ca_fingerprint", ca.Fingerprint(),
 		"local_agent", ag != nil, "os", runtime.GOOS, "arch", runtime.GOARCH)
+	logDeprecations(log, cfg)
 
 	if cfg.Observability.MetricsListen != "" {
 		go func() {

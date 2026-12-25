@@ -119,7 +119,9 @@ type NodeConfig struct {
 	Labels map[string]string `yaml:"labels"`
 	// Reserve is withheld from runners. Zero fields mean "automatic".
 	Reserve resources.Reserve `yaml:"reserve"`
-	// MaxRunners caps concurrent runners on this node. Zero means no extra cap.
+	// MaxRunners is how many runners (jobs) this node accepts at once. Zero
+	// means as many as its free resources allow, after Reserve. Each node
+	// decides its own concurrency: there is no fleet or pool ceiling.
 	MaxRunners int `yaml:"max_runners"`
 	// CPUOvercommit > 1 explicitly allows logical CPU overcommit. Memory and
 	// disk are never overcommitted.
@@ -138,11 +140,11 @@ type Pool struct {
 	// Runner is the hard reservation per runner instance.
 	Runner  resources.Spec `yaml:"runner"`
 	MinIdle int            `yaml:"min_idle"`
-	// MaxRunners caps the pool's concurrent runners, for each GitHub target
-	// it serves. Zero (or omitted) means no pool ceiling: as many as the
-	// eligible nodes can host, each node bounded by its own reserve and
-	// max_runners.
-	MaxRunners int `yaml:"max_runners"`
+	// LegacyMaxRunners is the former pools[].max_runners. Deprecated and
+	// ignored: each node decides how many runners it accepts (node.max_runners
+	// and its resources). It is still read so that existing files load, and
+	// Deprecations reports it.
+	LegacyMaxRunners int `yaml:"max_runners,omitempty"`
 	// Nodes restricts placement to the named nodes. Empty means any match.
 	Nodes []string `yaml:"nodes"`
 	// NodeSelector requires matching node labels.

@@ -33,7 +33,7 @@ Run `baremetal init --github <url>` first, or pass `--config`. Exit code `2`.
 
 ### `invalid configuration (N problem(s))`
 Every problem is listed with its path. Typical: unknown key (typo), `microvm`/`vm`/`sandbox`
-executor ("reserved for a future release"), `min_idle > max_runners`, a pool `container`
+executor ("reserved for a future release"), a negative `node.max_runners`, a pool `container`
 executor on a non-Linux pool, `cache.persistent_paths` inside `node.work_dir`.
 
 ### Exit code 4 / "github authentication failed"

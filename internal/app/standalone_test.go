@@ -58,7 +58,7 @@ func TestStandaloneEndToEnd(t *testing.T) {
 	}
 
 	pool := config.Pool{
-		Name: "baremetal-test", OS: "linux", Arch: "amd64", Executor: "native", Labels: []string{"baremetal-test"}, MaxRunners: 4,
+		Name: "baremetal-test", OS: "linux", Arch: "amd64", Executor: "native", Labels: []string{"baremetal-test"},
 		Runner: resources.Spec{CPU: resources.Cores(1), Memory: resources.GiB, Disk: resources.GiB},
 	}
 

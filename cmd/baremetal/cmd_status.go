@@ -150,7 +150,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 	fmt.Fprintln(w, "\nPools")
 
 	tw := newTable(w)
-	fmt.Fprintln(tw, "  NAME\tRUNS-ON\tSCALE SET\tGITHUB\tASSIGNED\tDESIRED\tSTARTING\tIDLE\tRUNNING\tMAX")
+	fmt.Fprintln(tw, "  NAME\tRUNS-ON\tSCALE SET\tGITHUB\tASSIGNED\tDESIRED\tSTARTING\tIDLE\tRUNNING\tCAPACITY")
 
 	for _, p := range st.Pools {
 		gh := "disconnected"
@@ -158,7 +158,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 			gh = "connected"
 		}
 
-		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", p.Name, p.RunsOn, p.ScaleSetID, gh, p.AssignedJobs, p.Desired, p.Starting, p.Idle, p.Running, maxRunnersLabel(p.Max))
+		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\n", p.Name, p.RunsOn, p.ScaleSetID, gh, p.AssignedJobs, p.Desired, p.Starting, p.Idle, p.Running, p.Capacity)
 	}
 
 	_ = tw.Flush()
@@ -172,7 +172,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 	fmt.Fprintln(w, "\nNodes")
 
 	tw = newTable(w)
-	fmt.Fprintln(tw, "  NAME\tOS/ARCH\tSTATE\tRUNNERS\tCPU used/total\tMEMORY used/total\tDISK used/total")
+	fmt.Fprintln(tw, "  NAME\tOS/ARCH\tSTATE\tRUNNERS\tMAX\tCPU used/total\tMEMORY used/total\tDISK used/total")
 
 	for _, n := range st.Nodes {
 		ns := "connected"
@@ -184,7 +184,7 @@ func printStatus(cmd *cobra.Command, gf *globalFlags, cfg *config.Config, s *sto
 			ns += ",draining"
 		}
 
-		fmt.Fprintf(tw, "  %s\t%s/%s\t%s\t%d\t%s/%s\t%s/%s\t%s/%s\n", n.Name, n.OS, n.Arch, ns, n.Runners,
+		fmt.Fprintf(tw, "  %s\t%s/%s\t%s\t%d\t%s\t%s/%s\t%s/%s\t%s/%s\n", n.Name, n.OS, n.Arch, ns, n.Runners, maxRunnersLabel(n.MaxRunners),
 			n.Reserved.CPU, n.Capacity.CPU, n.Reserved.Memory.Human(), n.Capacity.Memory.Human(), n.Reserved.Disk.Human(), n.Capacity.Disk.Human())
 	}
 
@@ -249,7 +249,7 @@ func newNodesCmd(gf *globalFlags) *cobra.Command {
 			}
 
 			tw := newTable(cmd.OutOrStdout())
-			fmt.Fprintln(tw, "NAME\tID\tOS/ARCH\tEXECUTORS\tSTATE\tRUNNERS\tCPU\tMEMORY\tDISK\tLAST SEEN")
+			fmt.Fprintln(tw, "NAME\tID\tOS/ARCH\tEXECUTORS\tSTATE\tRUNNERS\tMAX\tCPU\tMEMORY\tDISK\tLAST SEEN")
 
 			for _, n := range nodes {
 				state, runners := "unknown (controller not running)", "-"
@@ -274,8 +274,8 @@ func newNodesCmd(gf *globalFlags) *cobra.Command {
 					state += ",draining"
 				}
 
-				fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.OS, n.Arch, strings.Join(n.Executors, ","),
-					state, runners, n.Capacity.CPU, n.Capacity.Memory.Human(), n.Capacity.Disk.Human(), humanAge(n.LastSeen))
+				fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.OS, n.Arch, strings.Join(n.Executors, ","),
+					state, runners, maxRunnersLabel(n.MaxRunners), n.Capacity.CPU, n.Capacity.Memory.Human(), n.Capacity.Disk.Human(), humanAge(n.LastSeen))
 			}
 
 			return tw.Flush()
@@ -382,7 +382,6 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 				Arch       string   `json:"arch"`
 				Executor   string   `json:"executor"`
 				MinIdle    int      `json:"min_idle"`
-				MaxRunners int      `json:"max_runners"`
 				CPU        string   `json:"runner_cpu"`
 				Memory     string   `json:"runner_memory"`
 				Disk       string   `json:"runner_disk"`
@@ -395,7 +394,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 			for _, t := range cfg.EffectiveTargets() {
 				for _, p := range cfg.PoolsFor(t.Name) {
 					id := config.PoolID(t.Name, p.Name)
-					rows = append(rows, row{id, t.URL, p.Labels[0], p.Labels, ids[id], p.OS, p.Arch, p.Executor, p.MinIdle, p.MaxRunners,
+					rows = append(rows, row{id, t.URL, p.Labels[0], p.Labels, ids[id], p.OS, p.Arch, p.Executor, p.MinIdle,
 						p.Runner.CPU.String(), p.Runner.Memory.String(), p.Runner.Disk.String()})
 				}
 			}
@@ -405,7 +404,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 			}
 
 			tw := newTable(cmd.OutOrStdout())
-			fmt.Fprintln(tw, "NAME\tGITHUB\tRUNS-ON\tSCALE SET\tOS/ARCH\tEXECUTOR\tMIN IDLE\tMAX\tPER-RUNNER CPU/MEM/DISK")
+			fmt.Fprintln(tw, "NAME\tGITHUB\tRUNS-ON\tSCALE SET\tOS/ARCH\tEXECUTOR\tMIN IDLE\tPER-RUNNER CPU/MEM/DISK")
 
 			for _, r := range rows {
 				id := "-"
@@ -413,7 +412,7 @@ func newPoolsCmd(gf *globalFlags) *cobra.Command {
 					id = fmt.Sprint(r.ScaleSetID)
 				}
 
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s/%s\t%s\t%d\t%s\t%s/%s/%s\n", r.Name, r.GitHub, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, maxRunnersLabel(r.MaxRunners), r.CPU, r.Memory, r.Disk)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s/%s\t%s\t%d\t%s/%s/%s\n", r.Name, r.GitHub, r.RunsOn, id, r.OS, r.Arch, r.Executor, r.MinIdle, r.CPU, r.Memory, r.Disk)
 			}
 
 			return tw.Flush()
@@ -582,7 +581,8 @@ func configTargets(cfg *config.Config) string {
 	return strings.Join(urls, ", ")
 }
 
-// maxRunnersLabel shows a pool ceiling; 0 is no ceiling, decided by the nodes.
+// maxRunnersLabel shows how many runners a node accepts at once; 0 is as many
+// as its free resources allow.
 func maxRunnersLabel(n int) string {
 	if n == 0 {
 		return "auto"

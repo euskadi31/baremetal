@@ -40,9 +40,9 @@ func (s stubDist) Ensure(context.Context, string, string, string) (*runner.Distr
 	return &runner.Distribution{Tag: "v0.0.0", Dir: s.dir}, nil
 }
 
-func pool(name string, max int) config.Pool {
+func pool(name string) config.Pool {
 	return config.Pool{
-		Name: name, OS: "linux", Arch: "amd64", Executor: "native", Labels: []string{name}, MaxRunners: max,
+		Name: name, OS: "linux", Arch: "amd64", Executor: "native", Labels: []string{name},
 		Runner: resources.Spec{CPU: resources.Cores(2), Memory: 4 * resources.GiB, Disk: 10 * resources.GiB},
 	}
 }

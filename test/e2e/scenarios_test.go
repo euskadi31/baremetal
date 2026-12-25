@@ -10,7 +10,7 @@ import (
 // Three jobs run concurrently on one host, each on its own ephemeral runner;
 // afterwards every registration, reservation and directory is gone.
 func TestThreeConcurrentJobsOnOneHost(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 10))
+	r := newRig(t, pool("baremetal-linux"))
 	r.start()
 
 	eventually(t, "scale set registered", func() bool { _, ok := r.gh.Snapshot().ScaleSets["baremetal-linux"]; return ok })
@@ -70,7 +70,7 @@ func TestThreeConcurrentJobsOnOneHost(t *testing.T) {
 // More queued jobs than the host can run: the extra jobs stay queued and
 // start as capacity frees up.
 func TestQueuedJobsWaitForCapacity(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 10)) // host fits 4 runners (8 CPUs / 2)
+	r := newRig(t, pool("baremetal-linux")) // host fits 4 runners (8 CPUs / 2)
 	r.start()
 
 	eventually(t, "scale set registered", func() bool { _, ok := r.gh.Snapshot().ScaleSets["baremetal-linux"]; return ok })
@@ -101,7 +101,7 @@ func TestQueuedJobsWaitForCapacity(t *testing.T) {
 
 // Transient GitHub failures and an expired session token are survived.
 func TestSurvivesTransientFailuresAndTokenExpiry(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 10))
+	r := newRig(t, pool("baremetal-linux"))
 	r.start()
 
 	eventually(t, "scale set registered", func() bool { _, ok := r.gh.Snapshot().ScaleSets["baremetal-linux"]; return ok })
@@ -118,7 +118,7 @@ func TestSurvivesTransientFailuresAndTokenExpiry(t *testing.T) {
 // A controller restart (same database, agent keeps supervising) must not create
 // duplicate runners for jobs that already have one.
 func TestControllerRestartDoesNotDuplicateRunners(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 10))
+	r := newRig(t, pool("baremetal-linux"))
 	r.start()
 
 	eventually(t, "scale set registered", func() bool { _, ok := r.gh.Snapshot().ScaleSets["baremetal-linux"]; return ok })

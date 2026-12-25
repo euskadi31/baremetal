@@ -92,7 +92,7 @@ Examples:
 	fl.StringVar(&o.AppPrivateKeyFile, "app-private-key-file", "", "GitHub App private key (PEM file)")
 	fl.StringVar(&o.PoolName, "pool-name", "", "pool / scale set name, also the runs-on value (default baremetal-<os>)")
 	fl.StringVar(&o.Executor, "executor", "", "executor: native, user or container (default: container on Linux when a runtime exists, else native)")
-	fl.IntVar(&o.MaxRunners, "max-runners", 0, "maximum concurrent runners (default is conservative; macOS: 1)")
+	fl.IntVar(&o.MaxRunners, "max-runners", 0, "how many jobs this machine accepts at once (node.max_runners; default: as many as its resources allow)")
 	fl.BoolVar(&o.AllowNativePublic, "allow-native-public-repo", false, "acknowledge the risk of running a native executor for a PUBLIC repository")
 	fl.BoolVar(&o.NoService, "no-service", false, "do not install an OS service")
 	fl.BoolVar(&o.NoStart, "no-start", false, "install the service but do not start it")

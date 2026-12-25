@@ -55,7 +55,7 @@ func TestCapacityChangesAreReportedOnce(t *testing.T) {
 
 	var buf strings.Builder
 
-	c, err := New(Config{Pools: []config.Pool{testPool("pool-a", 2)}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	c, err := New(Config{Pools: []config.Pool{testPool("pool-a")}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestUnusableNodeWarningIsReadable(t *testing.T) {
 
 	var buf strings.Builder
 
-	c, err := New(Config{Pools: []config.Pool{testPool("pool-a", 2)}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	c, err := New(Config{Pools: []config.Pool{testPool("pool-a")}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

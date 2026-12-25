@@ -6,6 +6,27 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-25
+
+### Changed
+
+* Each node decides how many jobs it runs at once. A pool no longer has a runner ceiling: it takes what its eligible
+  nodes accept, from their free resources and their own `node.max_runners`, so adding a machine adds runners without
+  touching the controller, and a machine that should run fewer jobs says so in its own configuration.
+  `pools[].max_runners` is deprecated and ignored: a file that still sets it loads, and `config validate`, `doctor`
+  and the service log say to remove it. `baremetal init --max-runners` now sets the machine's `node.max_runners`, and
+  `init` no longer caps a new Linux pool at 4 runners.
+* `status` shows each pool's `CAPACITY` (the runners its nodes accept right now, as advertised to GitHub) instead of
+  `MAX`, and `status` and `nodes list` show each node's `MAX` (`auto` when only its resources bound it). `pools list`
+  no longer has a `MAX` column. In JSON, a pool's `max_runners` becomes `capacity` and nodes gain `max_runners`. The
+  `baremetal_pool_max_runners` metric is replaced by `baremetal_pool_capacity`.
+
+### Fixed
+
+* The documentation and `config validate` called Bazel's whole `--repository_cache` safe for `cache.limits`. Only its
+  `content_addressable` directory is: its `contents` directory holds extracted repositories that output bases link
+  to, and trimming it breaks builds.
+
 ## [0.1.5] - 2026-12-23
 
 ### Added

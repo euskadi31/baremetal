@@ -35,7 +35,6 @@ github:
 pools:
   - name: baremetal-linux
     runner: { cpu: "2", memory: 4GiB, disk: 20GiB }
-    max_runners: 3
 ```
 
 Everything else takes the defaults below. A workflow then uses
@@ -116,7 +115,7 @@ pools:
 **Sharing is fair.** When the organizations want more runners than the fleet can host, free capacity goes one
 runner at a time to the organization with the fewest active runners of that pool, and a slot freed by a finished
 job goes to an organization that is waiting rather than back to the busiest one. A burst in one organization
-cannot starve the others. `pools[].max_runners`, when set, applies to each organization separately.
+cannot starve the others.
 
 `baremetal init --add --github <url>` adds a target to an existing configuration: it converts a single-target file
 to this form (keeping a `.bak`), verifies the credentials, registers the scale sets in the new organization and
@@ -144,9 +143,14 @@ recorded under the old name are adopted by the renamed pool (matched by scale se
 | `reserve.cpu` | auto | Withheld from runners. Auto: 1 core (a quarter of the cores on hosts with 2 or fewer). |
 | `reserve.memory` | auto | Auto: 2 GiB (1 GiB below 8 GiB RAM). |
 | `reserve.disk` | auto | Auto: 20 GiB, but at most a fifth of the free disk (at least 1 GiB). `0` means auto, not "none". |
-| `max_runners` | `0` | Extra cap on concurrent runners on this node; `0` = bounded only by resources. |
+| `max_runners` | `0` | How many runners (jobs) this node accepts at once, across all pools and organizations. `0`: as many as its free resources allow after `reserve`. Each node decides its own concurrency; nothing on the controller caps a pool. |
 | `cpu_overcommit` | `0` | `0` or `>= 1`. A value above 1 **explicitly** allows logical CPU overcommit (e.g. `1.5`). Memory and disk are never overcommitted. |
 | `work_dir` | `<data_dir>/work` | One directory per runner; wiped after every runner. |
+
+**Each node decides how many jobs it runs.** A pool has no runner ceiling: it takes what its eligible nodes accept,
+so adding a machine adds runners without touching the controller, and a machine that should run fewer jobs says so
+with its own `node.max_runners` (or a larger `reserve`). Change it in that machine's configuration and restart its
+service.
 
 What a node offers = detected CPU/memory minus `reserve`, and free disk minus `reserve.disk`. Free disk is measured
 again with every heartbeat (10 s): a volume that fills up while the node runs (other workloads, tool caches that
@@ -165,15 +169,16 @@ when it has room once more (`baremetal status` then shows little or no free capa
 | `arch` | host arch | `amd64`, `arm64` |
 | `executor` | `native` | `native`, `user`, `container`. `sandbox`, `microvm`, `vm` are **reserved and rejected** with an explicit error: Baremetal never silently falls back to another isolation level. |
 | `runner.cpu` / `.memory` / `.disk` | required | The hard reservation per runner. All three must be positive; memory at least 256 MiB. |
-| `min_idle` | `0` | Idle runners kept warm (`0` = scale to zero). Must be `<= max_runners` when that is set. |
-| `max_runners` | `0` (none) | Optional ceiling on the pool's concurrent runners, for each organization or repository it serves. Omitted or `0`: as many as the eligible nodes can host, each node bounded by its own `node.reserve` and `node.max_runners`, so adding a machine adds runners without touching the pool. Set it to bound a pool on purpose (a shared service, a licence). |
+| `min_idle` | `0` | Idle runners kept warm (`0` = scale to zero), when the nodes accept them. |
+| `max_runners` | - | **Deprecated, ignored.** Concurrency is decided by each node (`node.max_runners` and its resources). A file that still sets it loads; `config validate`, `doctor` and the service log say to remove it. |
 | `nodes` | any | Restrict placement to these node names. |
 | `node_selector` | - | Require these node labels. |
 | `image` | executor default | OCI image for `container` pools. |
 | `targets` | every target | Names from the top-level `targets` list this pool serves. Only valid with `targets`. |
 
-`baremetal init` proposes conservative values: on macOS one heavy runner owning most
-of the machine (`max_runners: 1`); elsewhere 2 CPU / 4 GiB / 20 GiB slices, at most 4.
+`baremetal init` proposes conservative values: on macOS one heavy runner owning most of the machine, so a Mac runs
+one job at a time; elsewhere 2 CPU / 4 GiB / 20 GiB slices, as many as the machine holds. `init --max-runners N`
+sets that machine's `node.max_runners`.
 
 ### `runner`
 
@@ -225,16 +230,19 @@ cache:
   limits:
     - path: /Users/ci/Library/Caches/ci/bazel-disk-cache        # bazel --disk_cache
       max_size: 40GiB
-    - path: /Users/ci/Library/Caches/ci/bazel-repository-cache  # bazel --repository_cache
+    - path: /Users/ci/Library/Caches/ci/bazel-repository-cache/content_addressable  # bazel --repository_cache
       max_size: 10GiB
 ```
 
 **Point it only at caches whose files are independent.** Trimming deletes files one by one, which is safe only where
-each file is a separate entry that the tool fetches or rebuilds when it is missing: Bazel's `--disk_cache` and
-`--repository_cache`, `ccache`, `sccache`, Go's build cache (`GOCACHE`).
+each file is a separate entry that the tool fetches or rebuilds when it is missing: Bazel's `--disk_cache`, the
+`content_addressable` directory of Bazel's `--repository_cache` (downloaded archives), `ccache`, `sccache`, Go's build
+cache (`GOCACHE`).
 
 It is **not** safe for a build tool's working tree, where files depend on each other: a Bazel output base
-(`--output_base`, `--output_user_root`), a Cargo `target` directory, Xcode's `DerivedData`, the Go module cache
+(`--output_base`, `--output_user_root`), the `contents` directory of Bazel's `--repository_cache` (extracted
+repositories that output bases link to; limit `content_addressable` instead, never the whole repository cache), a
+Cargo `target` directory, Xcode's `DerivedData`, the Go module cache
 (`GOMODCACHE`), or a directory of downloaded tools. The tool keeps believing that the sources it fetched or the
 outputs it built are present, and the next builds fail ("couldn't find file", a tool that looks installed but is
 missing) until the whole tree is wiped. Bound those with the tool itself (`bazel clean --expunge`, `cargo clean`), or
@@ -289,8 +297,8 @@ CLI flags win over environment variables (`--config`, `run --mode`, ...).
 * `pools[].targets` must name existing targets.
 * At least one pool (outside agent mode); unique, well-formed names.
 * `os`/`arch`/`executor` known; `container` only on `linux` pools; `user` not on Windows; reserved executors rejected.
-* Positive per-runner resources; `max_runners >= 0` (`0` = no pool ceiling); `min_idle >= 0`, and
-  `<= max_runners` when that is set.
+* Positive per-runner resources; `min_idle >= 0`. A `pools[].max_runners` is not an error: it is reported as
+  deprecated and ignored.
 * `node.cpu_overcommit` is `0` or `>= 1`; reserves and caps not negative.
 * `controller.listen`, `observability.metrics_listen` must be `host:port`.
 * `cache.persistent_paths` must not be inside `node.work_dir`.

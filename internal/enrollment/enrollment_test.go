@@ -162,7 +162,7 @@ func TestServerCertSANsAndRenewal(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
-	cfg := f.ca.ServerTLSConfig([]string{"192.168.1.10", "ctl.lan", ""})
+	cfg := f.ca.ServerTLSConfig([]string{"192.0.2.1", "ctl.lan", ""})
 
 	c1, err := cfg.GetCertificate(nil)
 	if err != nil {
@@ -176,7 +176,7 @@ func TestServerCertSANsAndRenewal(t *testing.T) {
 		}
 	}
 
-	if err := leaf.VerifyHostname("192.168.1.10"); err != nil {
+	if err := leaf.VerifyHostname("192.0.2.1"); err != nil {
 		t.Errorf("missing IP SAN: %v", err)
 	}
 

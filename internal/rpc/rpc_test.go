@@ -870,7 +870,7 @@ func TestListenAddrPolicy(t *testing.T) {
 
 	for addr, want := range map[string]bool{
 		"127.0.0.1:7443": false, "[::1]:7443": false, "localhost:7443": false,
-		"0.0.0.0:7443": true, ":7443": true, "192.168.1.5:7443": true, "ctl.lan:7443": true,
+		"0.0.0.0:7443": true, ":7443": true, "192.0.2.5:7443": true, "ctl.lan:7443": true,
 	} {
 		got, err := ListenAddr(addr)
 		if err != nil || got != want {

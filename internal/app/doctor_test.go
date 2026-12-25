@@ -54,7 +54,7 @@ version: 1
 github: {url: "https://github.com/o/r"}
 data_dir: /data
 pools:
-  - {name: p1, os: linux, arch: amd64, executor: native, runner: {cpu: "2", memory: 4GiB, disk: 20GiB}, max_runners: 2}
+  - {name: p1, os: linux, arch: amd64, executor: native, runner: {cpu: "2", memory: 4GiB, disk: 20GiB}}
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -155,11 +155,30 @@ func TestDoctorConfigProblems(t *testing.T) {
 	}
 
 	env = goodEnv(t)
-	env.Cfg.Pools[0].MaxRunners = -1
+	env.Cfg.Node.MaxRunners = -1
 
 	r := byName(RunDoctor(context.Background(), env), "configuration")
-	if r.Status != StatusFail || !strings.Contains(r.Detail, "max_runners") {
+	if r.Status != StatusFail || !strings.Contains(r.Detail, "node.max_runners") {
 		t.Fatalf("%+v", r)
+	}
+
+	// A pools[].max_runners from an earlier release is ignored: a warning,
+	// not a failure.
+	env = goodEnv(t)
+	env.Cfg.Pools[0].LegacyMaxRunners = 2
+
+	var warned bool
+
+	for _, r := range RunDoctor(context.Background(), env) {
+		if r.Name == "configuration" && r.Status == StatusFail {
+			t.Fatalf("legacy max_runners must not fail: %+v", r)
+		}
+
+		warned = warned || (r.Name == "configuration" && r.Status == StatusWarn && strings.Contains(r.Detail, "pools[0].max_runners"))
+	}
+
+	if !warned {
+		t.Fatal("legacy max_runners must be reported")
 	}
 }
 
@@ -333,7 +352,7 @@ func TestDoctorRunnerDistAndExecutors(t *testing.T) {
 	}
 
 	env = goodEnv(t)
-	env.Cfg.Pools = append(env.Cfg.Pools, config.Pool{Name: "c", OS: "linux", Arch: "amd64", Executor: "container", Image: "x", Runner: env.Cfg.Pools[0].Runner, MaxRunners: 1})
+	env.Cfg.Pools = append(env.Cfg.Pools, config.Pool{Name: "c", OS: "linux", Arch: "amd64", Executor: "container", Image: "x", Runner: env.Cfg.Pools[0].Runner})
 	env.Executors = func(context.Context, *config.Config) map[string]error {
 		return map[string]error{"native": nil, "container": errors.New("cannot connect to the Docker daemon")}
 	}

@@ -169,20 +169,22 @@ func TestNoNodesMeansZeroCapacity(t *testing.T) {
 	eventually(t, "late node starts runners", func() bool { return h.states("pool-a")[runner.Ready] == 2 })
 }
 
-func TestPoolMaxAndMinIdle(t *testing.T) {
+// The node decides how many runners it accepts: heavy demand is bounded by the
+// node's own max_runners, not by the pool.
+func TestNodeMaxRunnersAndMinIdle(t *testing.T) {
 	t.Parallel()
 
-	p := testPool("pool-a", 3)
+	p := testPool("pool-a")
 	p.MinIdle = 1
 	h := newHarness(t, harnessOpts{pools: []config.Pool{p}})
-	h.addNode("n1", 16, 64, 0)
+	h.addNode("n1", 16, 64, 3)
 	l := h.listener("pool-a")
 
 	// No demand: idle floor of 1.
 	l.deliver(github.Message{Initial: true, Stats: stats(0)})
 	h.waitState("pool-a", runner.Ready, 1)
 
-	// Heavy demand: capped at max_runners.
+	// Heavy demand: capped at the node's max_runners (its 16 CPUs would fit 8).
 	l.deliver(github.Message{Stats: stats(50)})
 	h.waitState("pool-a", runner.Ready, 3)
 
@@ -412,7 +414,7 @@ func TestNodeDisconnectStopsCapacityImmediately(t *testing.T) {
 func TestTwoPoolsShareOneNodeWithoutOversubscribing(t *testing.T) {
 	t.Parallel()
 
-	pa, pb := testPool("pool-a", 10), testPool("pool-b", 10)
+	pa, pb := testPool("pool-a"), testPool("pool-b")
 	h := newHarness(t, harnessOpts{pools: []config.Pool{pa, pb}})
 	h.addNode("n1", 8, 64, 0) // 4 runners total across both pools
 

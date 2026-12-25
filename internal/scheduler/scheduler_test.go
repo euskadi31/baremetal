@@ -19,7 +19,7 @@ func node(id string, cpus int, memGiB int) Node {
 }
 
 func pool() Pool {
-	return Pool{ID: "p", OS: "linux", Arch: "amd64", Executor: "native", Runner: runner1, Max: 10}
+	return Pool{ID: "p", OS: "linux", Arch: "amd64", Executor: "native", Runner: runner1}
 }
 
 func TestCheck(t *testing.T) {
@@ -150,15 +150,15 @@ func TestDesiredAndScaleUp(t *testing.T) {
 	t.Parallel()
 
 	p := pool()
-	p.Max, p.MinIdle = 5, 1
+	p.MinIdle = 1
 
 	tests := []struct{ assigned, current, wantDesired, wantUp int }{
-		{0, 0, 1, 1},  // idle floor
-		{0, 1, 1, 0},  // already at floor
-		{3, 0, 4, 4},  // demand + floor
-		{3, 4, 4, 0},  // converged
-		{10, 0, 5, 5}, // capped at max
-		{10, 5, 5, 0}, // at max
+		{0, 0, 1, 1},    // idle floor
+		{0, 1, 1, 0},    // already at floor
+		{3, 0, 4, 4},    // demand + floor
+		{3, 4, 4, 0},    // converged
+		{10, 0, 11, 11}, // no pool cap: placement bounds it
+		{10, 5, 11, 6},
 		{-4, 0, 1, 1}, // defensive against bad input
 		{2, 7, 3, 0},  // never negative
 	}
@@ -226,7 +226,6 @@ func TestCapacity(t *testing.T) {
 	t.Parallel()
 
 	p := pool()
-	p.Max = 10
 
 	n := node("n", 8, 64) // fits 4
 
@@ -247,9 +246,11 @@ func TestCapacity(t *testing.T) {
 		t.Fatalf("offline node must not add capacity, got %d", got)
 	}
 
-	// Capped by pool max.
-	p.Max = 3
-	if got := Capacity([]Node{node("n", 64, 256)}, p, 0, LeastLoaded); got != 3 {
+	// The node decides: its own max_runners (free slots) caps what it takes,
+	// however much room it has.
+	big := node("n", 64, 256)
+	big.FreeSlots = 3
+	if got := Capacity([]Node{big}, p, 0, LeastLoaded); got != 3 {
 		t.Fatalf("got %d want 3", got)
 	}
 
@@ -258,13 +259,13 @@ func TestCapacity(t *testing.T) {
 	}
 }
 
-// Without a pool ceiling, the nodes decide: demand is not capped, and the
-// pool advertises what fits on every eligible node.
-func TestPoolWithoutCeiling(t *testing.T) {
+// The nodes decide: demand is not capped by the pool, and the pool
+// advertises what every eligible node accepts.
+func TestNodesDecidePoolSize(t *testing.T) {
 	t.Parallel()
 
 	p := pool()
-	p.Max, p.MinIdle = 0, 1
+	p.MinIdle = 1
 
 	if got := Desired(p, 30); got != 31 {
 		t.Fatalf("Desired=%d want 31", got)
@@ -375,19 +376,19 @@ func TestPlanInvariantsRandomized(t *testing.T) {
 }
 
 func FuzzDesired(f *testing.F) {
-	f.Add(0, 0, 0, 0)
-	f.Add(5, 2, 10, 3)
+	f.Add(0, 0, 0)
+	f.Add(5, 2, 3)
 
-	f.Fuzz(func(t *testing.T, assigned, minIdle, maxR, current int) {
-		if maxR < 0 || minIdle < 0 {
+	f.Fuzz(func(t *testing.T, assigned, minIdle, current int) {
+		if minIdle < 0 || minIdle > AutoMax {
 			return
 		}
 
-		p := Pool{Max: maxR, MinIdle: minIdle}
+		p := Pool{MinIdle: minIdle}
 
 		d := Desired(p, assigned)
-		if d < 0 || d > max(maxR, 0) {
-			t.Fatalf("desired %d outside [0,%d]", d, maxR)
+		if d < 0 || d > AutoMax {
+			t.Fatalf("desired %d outside [0,%d]", d, AutoMax)
 		}
 
 		if up := ScaleUp(p, assigned, current); up < 0 {

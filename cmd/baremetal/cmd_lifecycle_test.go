@@ -111,7 +111,7 @@ func writeTestConfig(t *testing.T, dir string) string {
 
 	path := filepath.Join(dir, "config.yaml")
 	yml := "version: 1\ndata_dir: " + dir + "\ngithub: {url: \"https://github.com/o/r\"}\npools:\n" +
-		"  - {name: bm-test, os: " + runtime.GOOS + ", arch: " + runtime.GOARCH + ", executor: native, runner: {cpu: \"1\", memory: 2GiB, disk: 5GiB}, max_runners: 1}\n"
+		"  - {name: bm-test, os: " + runtime.GOOS + ", arch: " + runtime.GOARCH + ", executor: native, runner: {cpu: \"1\", memory: 2GiB, disk: 5GiB}}\n"
 
 	if err := os.WriteFile(path, []byte(yml), 0o600); err != nil {
 		t.Fatal(err)

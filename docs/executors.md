@@ -65,8 +65,8 @@ agent's user, from a private copy of the verified distribution.
 * **HOME.** By default each runner gets its own `HOME`, which isolates caches but breaks
   workflows that depend on the real home (login keychain, `~/Library/Developer`
   simulators, Xcode derived data reuse). Set `executors.native.home` to the user's real
-  home on a single-runner Mac. With `max_runners: 1` sharing one `HOME` is safe; with
-  more runners it is not.
+  home on a single-runner Mac. With `node.max_runners: 1` on that Mac sharing one `HOME`
+  is safe; with more runners it is not.
 * **Code signing.** Certificates and provisioning profiles live in a keychain. A service
   cannot unlock the login keychain interactively; use a dedicated keychain that your
   workflow creates/unlocks from secrets, or unlock the login keychain for the session.
