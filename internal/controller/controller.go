@@ -162,6 +162,9 @@ type poolState struct {
 	stats      github.Stats
 	haveStats  bool
 	desired    int
+	// capacity is the runner count last advertised to GitHub: what the
+	// eligible nodes accept right now.
+	capacity int
 	// ghFail throttles provisioning when GitHub itself is failing.
 	ghFail failState
 	// connected/lastErr describe the GitHub session for status output.
@@ -268,7 +271,7 @@ func New(cfg Config, store *storage.Store, gh GitHub, clock resources.Clock, log
 func schedulerPool(p config.Pool) scheduler.Pool {
 	return scheduler.Pool{
 		ID: p.Name, OS: p.OS, Arch: p.Arch, Executor: p.Executor, Runner: p.Runner,
-		MinIdle: p.MinIdle, Max: p.MaxRunners, Selector: p.NodeSelector,
+		MinIdle: p.MinIdle, Selector: p.NodeSelector,
 	}
 }
 

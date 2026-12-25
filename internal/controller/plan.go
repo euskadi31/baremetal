@@ -87,6 +87,7 @@ func (c *Controller) reconcilePool(ctx context.Context, p *poolState) {
 
 	for _, pc := range capacity {
 		c.mu.Lock()
+		pc.pool.capacity = pc.max
 		l := pc.pool.listener
 		c.mu.Unlock()
 

@@ -42,7 +42,7 @@ func startControllerEndpoint(t *testing.T, mode string) *ctlEnv {
 	cfgPath := filepath.Join(dir, "config.yaml")
 	yaml := "version: 1\nmode: " + mode + "\ndata_dir: " + dir + "\ncontroller:\n  listen: " + addr + "\n  advertise: " + addr + "\n" +
 		"github:\n  url: https://github.com/o/r\npools:\n  - name: baremetal-linux\n    os: linux\n    arch: amd64\n    executor: native\n" +
-		"    runner: {cpu: \"2\", memory: 4GiB, disk: 20GiB}\n    max_runners: 3\n"
+		"    runner: {cpu: \"2\", memory: 4GiB, disk: 20GiB}\n"
 
 	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)

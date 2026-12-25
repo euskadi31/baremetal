@@ -67,7 +67,7 @@ baremetal status
 
 You should see the pool, GitHub `connected`, a runner starting, becoming running, and then
 disappearing when the job ends (each runner serves exactly one job). Several jobs queued
-at once run concurrently, up to the machine's free resources (and the pool's `max_runners`, if set);
+at once run concurrently, up to what the machine accepts (its free resources, and its `node.max_runners` if set);
 extra jobs simply wait in GitHub's queue.
 
 Other useful commands: `baremetal runners list [--all]`, `baremetal pools list`,
@@ -116,24 +116,27 @@ pools:
     arch: arm64
     executor: native
     runner: { cpu: "8", memory: 10GiB, disk: 60GiB }
-    max_runners: 1
   - name: baremetal-linux
     os: linux
     arch: amd64
     executor: container
     runner: { cpu: "2", memory: 4GiB, disk: 20GiB }
-    max_runners: 3
   - name: baremetal-windows
     os: windows
     arch: amd64
     executor: native
     runner: { cpu: "2", memory: 4GiB, disk: 20GiB }
-    max_runners: 2
+node:
+  max_runners: 1               # this Mac runs one job at a time (it shares one HOME below)
 executors:
   native:
-    home: /Users/ci            # macOS: Xcode, keychain and simulators want the real home (safe with max_runners: 1)
+    home: /Users/ci            # macOS: Xcode, keychain and simulators want the real home (safe with one job at a time)
     caffeinate: true
 ```
+
+Pools have no runner ceiling: **each machine decides how many jobs it runs**, from its free resources and its own
+`node.max_runners`. A ProDesk with 8 cores takes three 2-CPU Linux runners after its reserve; to make one take fewer,
+set `node.max_runners` in that ProDesk's configuration.
 
 On the Mac mini run `baremetal controller --local-agent` (the controller plus an agent on the same machine).
 The `executors:` and `node:` settings apply to the machine whose configuration file they are in, so each agent
@@ -188,7 +191,6 @@ pools:
     arch: arm64
     executor: native
     runner: { cpu: "8", memory: 10GiB, disk: 60GiB }
-    max_runners: 1
 ```
 
 Then `baremetal config validate && baremetal service restart`.

@@ -31,7 +31,7 @@ func newTargetsHarness(t *testing.T) (*harness, *fakeGH, *fakeGH) {
 	t.Helper()
 
 	ghA, ghB := newFakeGH(), newFakeGH()
-	pool := testPool("linux", 10)
+	pool := testPool("linux")
 
 	h := newHarness(t, harnessOpts{noStart: true, mutate: func(c *Config) {
 		c.Targets = []Target{orgTarget("org-a", ghA, pool), orgTarget("org-b", ghB, pool)}
@@ -269,7 +269,7 @@ func TestRestoreAdoptsRunnersOfRenamedPools(t *testing.T) {
 
 	_ = store.Close()
 
-	pool := testPool("linux", 10)
+	pool := testPool("linux")
 	h := newHarness(t, harnessOpts{dbPath: dbPath, noStart: true, mutate: func(c *Config) {
 		c.Targets = []Target{orgTarget("org-a", newFakeGH(), pool), orgTarget("org-b", newFakeGH(), pool)}
 	}})
@@ -297,7 +297,7 @@ func TestRestoreAdoptsRunnersOfRenamedPools(t *testing.T) {
 func TestTargetsConfigErrors(t *testing.T) {
 	t.Parallel()
 
-	p := testPool("linux", 1)
+	p := testPool("linux")
 
 	if _, err := New(Config{Targets: []Target{orgTarget("a", newFakeGH(), p, p)}}, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "duplicate pool") {
 		t.Fatalf("duplicate pool in one target: %v", err)
@@ -409,7 +409,7 @@ func TestWarnsWhenNodeCannotHostAnyRunner(t *testing.T) {
 
 	var buf strings.Builder
 
-	c, err := New(Config{Pools: []config.Pool{testPool("pool-a", 2)}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	c, err := New(Config{Pools: []config.Pool{testPool("pool-a")}}, nil, newFakeGH(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

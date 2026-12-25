@@ -28,7 +28,7 @@ targets:
   - url: https://github.com/org-a
   - url: https://github.com/org-b/app
 pools:
-  - {name: linux, os: linux, arch: amd64, executor: native, runner: {cpu: "2", memory: 4GiB, disk: 20GiB}, max_runners: 2}
+  - {name: linux, os: linux, arch: amd64, executor: native, runner: {cpu: "2", memory: 4GiB, disk: 20GiB}}
 ` + extra))
 	if err != nil {
 		t.Fatal(err)

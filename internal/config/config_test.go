@@ -23,7 +23,6 @@ pools:
     arch: amd64
     executor: native
     runner: {cpu: "2", memory: 4GiB, disk: 20GiB}
-    max_runners: 3
 `
 
 func mustParse(t *testing.T, s string) *Config {
@@ -137,10 +136,8 @@ func TestValidate(t *testing.T) {
 		{"bad arch", mutate(func(c *Config) { c.Pools[0].Arch = "riscv" }), "pools[0].arch"},
 		{"zero resources", mutate(func(c *Config) { c.Pools[0].Runner = resources.Spec{} }), "must all be positive"},
 		{"tiny memory", mutate(func(c *Config) { c.Pools[0].Runner.Memory = 64 * resources.MiB }), "too small"},
-		{"no max: the nodes decide", mutate(func(c *Config) { c.Pools[0].MaxRunners = 0 }), ""},
-		{"min idle without max", mutate(func(c *Config) { c.Pools[0].MaxRunners, c.Pools[0].MinIdle = 0, 3 }), ""},
-		{"negative max", mutate(func(c *Config) { c.Pools[0].MaxRunners = -1 }), "max_runners"},
-		{"min > max", mutate(func(c *Config) { c.Pools[0].MinIdle = 9 }), "must not exceed max_runners"},
+		{"min idle: no pool cap to exceed", mutate(func(c *Config) { c.Pools[0].MinIdle = 3 }), ""},
+		{"legacy pool max is ignored, not an error", mutate(func(c *Config) { c.Pools[0].LegacyMaxRunners = -1 }), ""},
 		{"negative min", mutate(func(c *Config) { c.Pools[0].MinIdle = -1 }), "must not be negative"},
 		{"blank label", mutate(func(c *Config) { c.Pools[0].Labels = []string{" "} }), "labels must not be blank"},
 		{"bad listen", mutate(func(c *Config) { c.Controller.Listen = "nope" }), "controller.listen"},
@@ -332,19 +329,16 @@ const GiB5 = 5 * resources.GiB
 func TestDefaultPoolFor(t *testing.T) {
 	t.Parallel()
 
+	// A Mac runner reserves the whole offerable CPU, so the node itself runs
+	// one at a time; the pool sets no cap.
 	mac := DefaultPoolFor(resources.Host{OS: "darwin", Arch: "arm64", CPUs: 10, Memory: 16 * resources.GiB, DiskFree: 200 * resources.GiB}, "baremetal-macos", ExecNative)
-	if mac.MaxRunners != 1 || mac.Runner.Memory > 12*resources.GiB {
+	if mac.Runner.CPU != resources.Cores(9) || mac.Runner.Memory > 12*resources.GiB || mac.LegacyMaxRunners != 0 {
 		t.Fatalf("mac must default to a single heavy runner: %+v", mac)
 	}
 
 	lin := DefaultPoolFor(resources.Host{OS: "linux", Arch: "amd64", CPUs: 16, Memory: 64 * resources.GiB, DiskFree: 500 * resources.GiB}, "baremetal-linux", ExecNative)
-	if lin.MaxRunners != 4 {
-		t.Fatalf("capped at 4: %+v", lin)
-	}
-
-	tiny := DefaultPoolFor(resources.Host{OS: "linux", Arch: "amd64", CPUs: 2, Memory: 4 * resources.GiB, DiskFree: 30 * resources.GiB}, "x", ExecNative)
-	if tiny.MaxRunners != 1 {
-		t.Fatalf("floor at 1: %+v", tiny)
+	if lin.Runner != (resources.Spec{CPU: resources.Cores(2), Memory: 4 * resources.GiB, Disk: 20 * resources.GiB}) || lin.LegacyMaxRunners != 0 {
+		t.Fatalf("small slices, no pool cap: %+v", lin)
 	}
 
 	c := &Config{Pools: []Pool{mac, lin}}
@@ -435,7 +429,7 @@ func TestValidateCacheLimits(t *testing.T) {
 	c.Node.WorkDir = filepath.Join(c.DataDir, "work")
 	c.Runner.CacheDir = filepath.Join(c.DataDir, "cache", "runner")
 
-	cacheDir := filepath.Join(base, "caches", "belza-ci")
+	cacheDir := filepath.Join(base, "caches", "ci")
 	c.Cache.Limits = []CacheLimit{{Path: cacheDir, MaxSize: 60 * resources.GiB}}
 
 	if err := c.Validate(); err != nil {
@@ -492,8 +486,8 @@ func TestValidateCacheLimits(t *testing.T) {
 func TestCacheLimitsYAML(t *testing.T) {
 	t.Parallel()
 
-	c := mustParse(t, validYAML+"cache:\n  limits:\n    - path: /var/cache/belza\n      max_size: 60GiB\n")
-	if len(c.Cache.Limits) != 1 || c.Cache.Limits[0].Path != "/var/cache/belza" || c.Cache.Limits[0].MaxSize != 60*resources.GiB {
+	c := mustParse(t, validYAML+"cache:\n  limits:\n    - path: /var/cache/ci\n      max_size: 60GiB\n")
+	if len(c.Cache.Limits) != 1 || c.Cache.Limits[0].Path != "/var/cache/ci" || c.Cache.Limits[0].MaxSize != 60*resources.GiB {
 		t.Fatalf("%+v", c.Cache.Limits)
 	}
 }
@@ -583,5 +577,25 @@ func TestInsideDir(t *testing.T) {
 		if got := insideDir(tc.p, tc.dir); got != tc.want {
 			t.Errorf("insideDir(%q, %q) = %v, want %v", tc.p, tc.dir, got, tc.want)
 		}
+	}
+}
+
+// A pools[].max_runners from an earlier release still loads, has no effect,
+// and is reported so the operator can remove it.
+func TestLegacyPoolMaxRunnersIsReported(t *testing.T) {
+	t.Parallel()
+
+	if d := mustParse(t, validYAML).Deprecations(); len(d) != 0 {
+		t.Fatalf("no deprecation expected: %v", d)
+	}
+
+	c := mustParse(t, validYAML+"    max_runners: 3\n")
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a legacy max_runners must not fail validation: %v", err)
+	}
+
+	d := c.Deprecations()
+	if len(d) != 1 || !strings.Contains(d[0], "pools[0].max_runners") || !strings.Contains(d[0], "node.max_runners") {
+		t.Fatalf("deprecations %v", d)
 	}
 }

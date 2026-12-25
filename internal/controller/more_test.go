@@ -17,7 +17,7 @@ import (
 func TestPoolNodeAllowList(t *testing.T) {
 	t.Parallel()
 
-	p := testPool("pool-a", 10)
+	p := testPool("pool-a")
 	p.Nodes = []string{"allowed"}
 	h := newHarness(t, harnessOpts{pools: []config.Pool{p}})
 
@@ -34,7 +34,7 @@ func TestPoolNodeAllowList(t *testing.T) {
 	}
 
 	// Only non-matching nodes: nothing is placed.
-	p2 := testPool("pool-b", 10)
+	p2 := testPool("pool-b")
 	p2.Nodes = []string{"does-not-exist"}
 
 	h2 := newHarness(t, harnessOpts{pools: []config.Pool{p2}})
@@ -152,12 +152,12 @@ func TestDrainSurvivesControllerRestart(t *testing.T) {
 	eventually(t, "undrained node receives work", func() bool { return sn.starts() == 2 })
 }
 
-// A pool without max_runners takes what its nodes can host, and a new node
-// adds its runners without any change to the pool.
-func TestPoolWithoutMaxRunnersFillsItsNodes(t *testing.T) {
+// A pool takes what its nodes accept, and a new node adds its runners without
+// any change to the pool.
+func TestPoolFillsWhatItsNodesAccept(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, harnessOpts{pools: []config.Pool{testPool("pool-a", 0)}})
+	h := newHarness(t, harnessOpts{pools: []config.Pool{testPool("pool-a")}})
 	s1 := newScripted(t, h, "s1") // 8 CPUs: 4 runners of 2 CPUs
 	l := h.listener("pool-a")
 

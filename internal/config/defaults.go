@@ -232,8 +232,10 @@ func (n NodeConfig) EffectiveReserve(h resources.Host) resources.Reserve {
 }
 
 // DefaultPoolFor proposes a conservative pool for host h and the given name.
-// macOS gets a single heavy runner owning most of the machine (Xcode builds
-// are memory and CPU hungry); other platforms get small slices.
+// macOS gets a heavy runner owning most of the machine (Xcode builds are
+// memory and CPU hungry), so such a node runs one job at a time; other
+// platforms get small slices. How many run at once is then up to each node:
+// its free resources and its node.max_runners.
 func DefaultPoolFor(h resources.Host, name, executor string) Pool {
 	p := Pool{Name: name, OS: h.OS, Arch: h.Arch, Executor: executor, Labels: []string{name}}
 
@@ -247,18 +249,11 @@ func DefaultPoolFor(h resources.Host, name, executor string) Pool {
 			Memory: min(off.Memory, 12*resources.GiB),
 			Disk:   min(off.Disk, 60*resources.GiB),
 		}
-		p.MaxRunners = 1
 
 		return p
 	}
 
 	p.Runner = resources.Spec{CPU: resources.Cores(2), Memory: 4 * resources.GiB, Disk: 20 * resources.GiB}
-	fits := min(
-		int(off.CPU/p.Runner.CPU),
-		int(off.Memory/p.Runner.Memory),
-		int(off.Disk/p.Runner.Disk),
-	)
-	p.MaxRunners = min(max(fits, 1), 4)
 
 	return p
 }

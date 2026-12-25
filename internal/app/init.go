@@ -189,12 +189,10 @@ func BuildInitConfig(in ConfigInputs) (*config.Config, []string, error) {
 	}
 
 	pool := config.DefaultPoolFor(in.Host, name, execName)
-	if in.MaxRunners > 0 {
-		pool.MaxRunners = in.MaxRunners
-	}
 
 	if in.Host.OS == "darwin" && in.MaxRunners == 0 {
-		notes = append(notes, "macOS defaults to ONE concurrent runner: Xcode builds and simulators are heavy. Raise pools[0].max_runners only if your workloads allow it.")
+		notes = append(notes, "macOS: each runner reserves most of the machine (Xcode builds and simulators are heavy), "+
+			"so this machine runs one job at a time. To run more, lower pools[0].runner; node.max_runners caps how many it accepts.")
 	}
 
 	cfg := &config.Config{
@@ -202,6 +200,10 @@ func BuildInitConfig(in ConfigInputs) (*config.Config, []string, error) {
 		GitHub: config.GitHubConfig{URL: in.Target.URL, Auth: in.Auth},
 		Pools:  []config.Pool{pool},
 	}
+
+	// Each machine decides how many jobs it accepts at once: --max-runners is
+	// this node's limit, not a pool's.
+	cfg.Node.MaxRunners = max(in.MaxRunners, 0)
 
 	if execName == config.ExecContainer {
 		cfg.Executors.Container.Image = DefaultContainerImage

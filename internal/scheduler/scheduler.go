@@ -47,26 +47,14 @@ type Pool struct {
 	Executor string
 	Runner   resources.Spec
 	MinIdle  int
-	// Max caps the pool's runners. 0 means no pool ceiling: as many as the
-	// eligible nodes can host (each node bounds itself with its reserve and
-	// max_runners), never more than AutoMax.
-	Max      int
 	Nodes    []string // eligible node IDs; empty = any
 	Selector map[string]string
 }
 
-// AutoMax bounds a pool without a ceiling (Max 0): a safety net, far above
-// what a fleet of machines hosts.
+// AutoMax bounds a pool's runners: a safety net, far above what a fleet of
+// machines hosts. What really bounds a pool is placement: each node decides
+// how many runners it accepts (its free resources and its own max_runners).
 const AutoMax = 1000
-
-// ceiling is the pool's runner cap: Max, or AutoMax without one.
-func (p Pool) ceiling() int {
-	if p.Max > 0 {
-		return p.Max
-	}
-
-	return AutoMax
-}
 
 // Reason explains why a node is not eligible for a pool.
 type Reason string
@@ -197,11 +185,11 @@ func Plan(nodes []Node, p Pool, count int, s Strategy) []Placement {
 
 // Desired is the number of runners the pool should have: the authoritative
 // GitHub demand signal (statistics.TotalAssignedJobs) plus the configured
-// idle floor, capped at the pool maximum. Job lifecycle messages are
-// deliberately not used to derive demand. Without a pool maximum, placement
-// is what bounds it: runners are only started where they fit.
+// idle floor. Job lifecycle messages are deliberately not used to derive
+// demand. Placement is what bounds it: runners are only started on nodes
+// that accept them.
 func Desired(p Pool, totalAssignedJobs int) int {
-	return min(p.ceiling(), max(totalAssignedJobs, 0)+p.MinIdle)
+	return min(AutoMax, max(totalAssignedJobs, 0)+p.MinIdle)
 }
 
 // Runner is the scheduler's view of an existing runner instance.
@@ -255,11 +243,11 @@ func ScaleDown(p Pool, totalAssignedJobs int, current []Runner) []string {
 }
 
 // Capacity is the maximum number of runners to advertise to GitHub for the
-// pool: runners that already exist plus the additional runners the fleet can
-// actually host right now, capped by the pool maximum when there is one. An
-// offline node contributes nothing because it is never Healthy in the input.
+// pool: runners that already exist plus the additional runners the fleet's
+// nodes accept right now. An offline node contributes nothing because it is
+// never Healthy in the input.
 func Capacity(nodes []Node, p Pool, current int, s Strategy) int {
-	extra := len(Plan(nodes, p, max(p.ceiling()-current, 0), s))
+	extra := len(Plan(nodes, p, max(AutoMax-current, 0), s))
 
-	return min(p.ceiling(), current+extra)
+	return min(AutoMax, current+extra)
 }

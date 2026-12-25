@@ -76,9 +76,9 @@ set protocol over raw HTTP.
 
 Pure functions, identical inputs ⇒ identical decisions.
 
-* **Desired runners** = `min(max_runners, TotalAssignedJobs + min_idle)`. A pool without
-  `max_runners` is bounded by placement instead (runners start only where they fit), with a
-  safety net of 1000.
+* **Desired runners** = `TotalAssignedJobs + min_idle`, with a safety net of 1000. A pool has
+  no runner ceiling: placement bounds it, because each node decides how many runners it accepts
+  (its free resources and its own `node.max_runners`).
 * **Scale up** = `desired - current` where *current* counts runners that are reserved,
   preparing, starting, ready or running. An exited runner whose job GitHub still counts
   (its `JobCompleted` message has not arrived; bounded by a 2-minute grace) is not
@@ -103,7 +103,8 @@ Pure functions, identical inputs ⇒ identical decisions.
 
 Per node: capacity = host − configured reserves; optional logical-CPU overcommit
 (explicit, off by default); memory and disk are never overcommitted; optional
-`max_runners` cap; draining flag.
+`max_runners` (how many runners this node accepts at once, decided by the node itself and
+advertised to the controller; `0` = bounded by resources only); draining flag.
 
 A **reservation** has an owner (the runner instance), a unique ID, a state and an
 expiry. It starts **held** (expires after 2 minutes unless confirmed - this covers JIT

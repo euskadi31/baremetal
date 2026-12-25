@@ -205,11 +205,12 @@ type testNode struct {
 	work string
 }
 
-func testPool(name string, max int) config.Pool {
+// testPool is a small Linux pool. How many of its runners start is up to the
+// nodes (their resources and max_runners), as in production.
+func testPool(name string) config.Pool {
 	return config.Pool{
 		Name: name, OS: "linux", Arch: "amd64", Executor: "native", Labels: []string{name},
-		Runner:     resources.Spec{CPU: resources.Cores(2), Memory: 4 * resources.GiB, Disk: 10 * resources.GiB},
-		MaxRunners: max,
+		Runner: resources.Spec{CPU: resources.Cores(2), Memory: 4 * resources.GiB, Disk: 10 * resources.GiB},
 	}
 }
 
@@ -230,7 +231,7 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 	}
 
 	if len(o.pools) == 0 {
-		o.pools = []config.Pool{testPool("pool-a", 10)}
+		o.pools = []config.Pool{testPool("pool-a")}
 	}
 
 	store, err := storage.Open(context.Background(), o.dbPath)

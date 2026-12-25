@@ -92,7 +92,7 @@ func TestTwoOrganizationsShareOneHost(t *testing.T) {
 	t.Cleanup(orgA.Close)
 	t.Cleanup(orgB.Close)
 
-	r := newRig(t, pool(ss, 10)) // the host fits 4 runners (8 CPUs / 2)
+	r := newRig(t, pool(ss)) // the host fits 4 runners (8 CPUs / 2)
 	r.startTargets(map[string]*fakegithub.Server{"org-a": orgA, "org-b": orgB})
 
 	eventually(t, "scale set registered in both organizations", func() bool {

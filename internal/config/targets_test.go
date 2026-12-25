@@ -28,12 +28,10 @@ pools:
     os: linux
     arch: amd64
     runner: {cpu: 2, memory: 4GiB, disk: 20GiB}
-    max_runners: 2
   - name: mac
     os: darwin
     arch: arm64
     runner: {cpu: 4, memory: 8GiB, disk: 40GiB}
-    max_runners: 1
     targets: [org-a]
 `
 
@@ -155,7 +153,7 @@ func TestMultiTargetValidation(t *testing.T) {
 				doc = doc[:i]
 			}
 
-			doc += "pools:\n  - name: linux\n    os: linux\n    arch: amd64\n    runner: {cpu: 1, memory: 1GiB, disk: 1GiB}\n    max_runners: 1\n" + poolTargets
+			doc += "pools:\n  - name: linux\n    os: linux\n    arch: amd64\n    runner: {cpu: 1, memory: 1GiB, disk: 1GiB}\n" + poolTargets
 
 			cfg, err := Parse([]byte(doc))
 			if err != nil {

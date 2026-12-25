@@ -29,15 +29,15 @@ func WriteMetrics(w io.Writer, st controller.Status) {
 	p("# TYPE baremetal_pool_desired_runners gauge")
 	p("# HELP baremetal_pool_runners Runners in the pool by state.")
 	p("# TYPE baremetal_pool_runners gauge")
-	p("# HELP baremetal_pool_max_runners Configured maximum runners.")
-	p("# TYPE baremetal_pool_max_runners gauge")
+	p("# HELP baremetal_pool_capacity Runners the pool's eligible nodes accept right now (each node decides its share).")
+	p("# TYPE baremetal_pool_capacity gauge")
 	p("# HELP baremetal_pool_github_connected 1 when the GitHub message session is healthy.")
 	p("# TYPE baremetal_pool_github_connected gauge")
 
 	for _, pl := range st.Pools {
 		p("baremetal_pool_assigned_jobs{pool=%q} %d", pl.Name, pl.AssignedJobs)
 		p("baremetal_pool_desired_runners{pool=%q} %d", pl.Name, pl.Desired)
-		p("baremetal_pool_max_runners{pool=%q} %d", pl.Name, pl.Max)
+		p("baremetal_pool_capacity{pool=%q} %d", pl.Name, pl.Capacity)
 		p("baremetal_pool_github_connected{pool=%q} %d", pl.Name, b2i(pl.GitHubConnected))
 
 		for state, n := range map[string]int{"starting": pl.Starting, "idle": pl.Idle, "running": pl.Running, "stopping": pl.Stopping} {

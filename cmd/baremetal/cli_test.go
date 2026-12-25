@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func newCLIEnv(t *testing.T, populate bool) *cliEnv {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	yaml := "version: 1\ndata_dir: " + dir + "\ngithub:\n  url: https://github.com/o/r\npools:\n" +
-		"  - name: baremetal-linux\n    os: linux\n    arch: amd64\n    executor: native\n    runner: {cpu: \"2\", memory: 4GiB, disk: 20GiB}\n    max_runners: 3\n"
+		"  - name: baremetal-linux\n    os: linux\n    arch: amd64\n    executor: native\n    runner: {cpu: \"2\", memory: 4GiB, disk: 20GiB}\n"
 
 	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -65,8 +66,8 @@ func newCLIEnv(t *testing.T, populate bool) *cliEnv {
 
 		st := controller.Status{
 			Version: "v9", StartedAt: now, UpdatedAt: now, GitHubURL: "https://github.com/o/r",
-			Pools: []controller.PoolStatus{{Name: "baremetal-linux", ScaleSetID: 42, RunsOn: "baremetal-linux", GitHubConnected: true, AssignedJobs: 2, Desired: 2, Running: 1, Max: 3}},
-			Nodes: []controller.NodeStatus{{ID: "n1", Name: "mini", OS: "darwin", Arch: "arm64", Connected: true, Runners: 2}},
+			Pools: []controller.PoolStatus{{Name: "baremetal-linux", ScaleSetID: 42, RunsOn: "baremetal-linux", GitHubConnected: true, AssignedJobs: 2, Desired: 2, Running: 1, Capacity: 3}},
+			Nodes: []controller.NodeStatus{{ID: "n1", Name: "mini", OS: "darwin", Arch: "arm64", Connected: true, Runners: 2, MaxRunners: 2}},
 		}
 
 		raw, _ := json.Marshal(st)
@@ -172,6 +173,16 @@ func TestStatusHumanAndJSON(t *testing.T) {
 
 	if strings.Contains(out, "\x1b[") {
 		t.Error("output must not contain ANSI escapes")
+	}
+
+	// A pool shows what its nodes accept (CAPACITY); each node shows how many
+	// runners it accepts at once (MAX).
+	if !strings.Contains(out, "CAPACITY") || !regexp.MustCompile(`baremetal-linux\s.*\s1\s+3\n`).MatchString(out) {
+		t.Errorf("pool capacity missing:\n%s", out)
+	}
+
+	if !regexp.MustCompile(`mini\s+darwin/arm64\s+connected\s+2\s+2\s`).MatchString(out) {
+		t.Errorf("node max runners missing:\n%s", out)
 	}
 
 	out, err = runCLI(t, "status", "--json")
@@ -319,7 +330,7 @@ func TestStatusShowsReadableSizes(t *testing.T) {
 	env := newCLIEnv(t, true)
 
 	st := controller.Status{Version: "v1", UpdatedAt: time.Now(), GitHubURL: "https://github.com/o/r", Nodes: []controller.NodeStatus{{
-		ID: "n1", Name: "homelab", OS: "linux", Arch: "amd64", Connected: true,
+		ID: "n1", Name: "node-a", OS: "linux", Arch: "amd64", Connected: true,
 		Capacity: resources.Spec{CPU: resources.Cores(3), Memory: 29594632 * resources.KiB, Disk: 12473712 * resources.KiB},
 		Reserved: resources.Spec{CPU: resources.Cores(1), Memory: 6 * resources.GiB, Disk: 4 * resources.GiB},
 	}}}

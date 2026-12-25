@@ -43,7 +43,9 @@ type PoolStatus struct {
 	Idle            int    `json:"idle"`
 	Running         int    `json:"running"`
 	Stopping        int    `json:"stopping"`
-	Max             int    `json:"max_runners"`
+	// Capacity is how many runners the pool's eligible nodes accept right
+	// now (the count advertised to GitHub): each node decides its share.
+	Capacity int `json:"capacity"`
 }
 
 // NodeStatus summarizes one node.
@@ -58,7 +60,10 @@ type NodeStatus struct {
 	Reserved  resources.Spec `json:"reserved"`
 	Free      resources.Spec `json:"free"`
 	Runners   int            `json:"runners"`
-	LastSeen  time.Time      `json:"last_seen,omitzero"`
+	// MaxRunners is how many runners the node accepts at once; 0 means as
+	// many as its free resources allow.
+	MaxRunners int       `json:"max_runners"`
+	LastSeen   time.Time `json:"last_seen,omitzero"`
 }
 
 // Status returns the current status.
@@ -88,7 +93,7 @@ func (c *Controller) Status() Status {
 		ps := PoolStatus{
 			Name: p.cfg.Name, Target: p.targetName, GitHubURL: p.target.URL,
 			ScaleSetID: p.scaleSetID, RunsOn: p.cfg.Labels[0], GitHubConnected: p.ghConnected, GitHubError: p.ghLastErr,
-			AssignedJobs: p.stats.TotalAssignedJobs, Desired: p.desired, Max: p.cfg.MaxRunners,
+			AssignedJobs: p.stats.TotalAssignedJobs, Desired: p.desired, Capacity: p.capacity,
 		}
 
 		for _, rs := range c.runners {
@@ -118,7 +123,7 @@ func (c *Controller) Status() Status {
 		st.Nodes = append(st.Nodes, NodeStatus{
 			ID: id, Name: n.info.Name, OS: n.info.OS, Arch: n.info.Arch, Connected: n.connected && c.clock.Now().Sub(n.lastSeen) <= c.cfg.HeartbeatTimeout,
 			Draining: n.draining, Capacity: snap.Capacity, Reserved: snap.Used, Free: snap.Free, Runners: len(snap.Reservations),
-			LastSeen: n.lastSeen,
+			MaxRunners: n.info.MaxRunners, LastSeen: n.lastSeen,
 		})
 	}
 

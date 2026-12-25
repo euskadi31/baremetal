@@ -330,7 +330,8 @@ func (c *Config) validateCacheLimits(v *validator) {
 
 		if kind := cachetrim.BuildTree(p); kind != "" {
 			v.add(key+".path", "%q is %s, not a cache: deleting some of its files breaks builds. "+
-				"Limit a cache whose files are independent instead, such as Bazel's --disk_cache or --repository_cache", l.Path, kind)
+				"Limit a cache whose files are independent instead, such as Bazel's --disk_cache or the content_addressable "+
+				"directory of its --repository_cache (never its contents directory)", l.Path, kind)
 		}
 	}
 }
@@ -417,16 +418,8 @@ func validatePool(v *validator, at string, p *Pool, ex ExecutorsConfig) {
 		v.add(at+".runner.memory", "%s is too small for a GitHub runner (minimum 256MiB)", p.Runner.Memory)
 	}
 
-	if p.MaxRunners < 0 {
-		v.add(at+".max_runners", "must not be negative (got %d); omit it to let the nodes decide", p.MaxRunners)
-	}
-
 	if p.MinIdle < 0 {
 		v.add(at+".min_idle", "must not be negative")
-	}
-
-	if p.MaxRunners > 0 && p.MinIdle > p.MaxRunners {
-		v.add(at+".min_idle", "min_idle (%d) must not exceed max_runners (%d)", p.MinIdle, p.MaxRunners)
 	}
 
 	for _, l := range p.Labels {

@@ -79,11 +79,20 @@ and checks every setting. Exit code 2 means the configuration is invalid.`,
 				return withCode(exitConfig, err)
 			}
 
+			deprecated := cfg.Deprecations()
+
 			if gf.json {
-				return printJSON(cmd.OutOrStdout(), map[string]any{"valid": true, "mode": cfg.Mode, "pools": len(cfg.Pools), "targets": len(cfg.EffectiveTargets())})
+				return printJSON(cmd.OutOrStdout(), map[string]any{
+					"valid": true, "mode": cfg.Mode, "pools": len(cfg.Pools), "targets": len(cfg.EffectiveTargets()),
+					"deprecations": deprecated,
+				})
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "configuration is valid (mode %s, %d pool(s), %d GitHub target(s))\n", cfg.Mode, len(cfg.Pools), len(cfg.EffectiveTargets()))
+
+			for _, d := range deprecated {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", d)
+			}
 
 			return nil
 		},

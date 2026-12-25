@@ -209,7 +209,13 @@ func checkConfig(env DoctorEnv) []CheckResult {
 		return []CheckResult{fail("configuration", detail, fmt.Sprintf("Edit %s to fix the listed settings, then run `baremetal config validate`.", env.CfgPath))}
 	}
 
-	return []CheckResult{ok("configuration", fmt.Sprintf("%s is valid (mode %s, %d pool(s))", env.CfgPath, env.Cfg.Mode, len(env.Cfg.Pools)))}
+	rs := []CheckResult{ok("configuration", fmt.Sprintf("%s is valid (mode %s, %d pool(s))", env.CfgPath, env.Cfg.Mode, len(env.Cfg.Pools)))}
+
+	for _, d := range env.Cfg.Deprecations() {
+		rs = append(rs, warn("configuration", d, fmt.Sprintf("Edit %s to remove it.", env.CfgPath)))
+	}
+
+	return rs
 }
 
 func checkPlatform(env DoctorEnv) []CheckResult {

@@ -21,7 +21,6 @@ pools:
     arch: amd64
     executor: native
     runner: {cpu: "2", memory: 4GiB, disk: 20GiB}
-    max_runners: 3
 `
 
 func TestEnableRemoteAgents(t *testing.T) {
@@ -34,7 +33,7 @@ func TestEnableRemoteAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := EnableRemoteAgents(path, "192.168.1.42") // port taken from controller.listen
+	cfg, err := EnableRemoteAgents(path, "192.0.2.10") // port taken from controller.listen
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +45,7 @@ func TestEnableRemoteAgents(t *testing.T) {
 
 	for _, c := range []*config.Config{cfg, got} {
 		if c.Mode != config.ModeController || !c.Controller.LocalAgent || c.Controller.Listen != "0.0.0.0:7600" ||
-			c.Controller.Advertise != "192.168.1.42:7600" || len(c.Pools) != 1 {
+			c.Controller.Advertise != "192.0.2.10:7600" || len(c.Pools) != 1 {
 			t.Fatalf("%+v %+v", c.Controller, c.Pools)
 		}
 	}
@@ -56,7 +55,7 @@ func TestEnableRemoteAgents(t *testing.T) {
 	}
 
 	// Only a standalone configuration is converted.
-	if _, err := EnableRemoteAgents(path, "192.168.1.42"); err == nil || !strings.Contains(err.Error(), "standalone") {
+	if _, err := EnableRemoteAgents(path, "192.0.2.10"); err == nil || !strings.Contains(err.Error(), "standalone") {
 		t.Fatalf("got %v", err)
 	}
 }

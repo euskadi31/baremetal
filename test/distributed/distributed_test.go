@@ -26,7 +26,7 @@ func idleRunnersOn(r *rig, nodeID string) int { return len(r.byNode(runner.Ready
 // Jobs are spread across three remote agents over real mutual-TLS gRPC, run
 // concurrently, and everything is cleaned up afterwards.
 func TestJobsSpreadAcrossRemoteAgents(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.startController()
 	r.waitScaleSet("baremetal-linux")
 
@@ -99,7 +99,7 @@ func TestJobsSpreadAcrossRemoteAgents(t *testing.T) {
 // off, capacity drops immediately, and on reconnect the controller reconciles
 // without creating duplicates.
 func TestAgentDisconnectWhileRunning(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.startController()
 	r.waitScaleSet("baremetal-linux")
 
@@ -174,7 +174,7 @@ func TestAgentDisconnectWhileRunning(t *testing.T) {
 // The controller restarts while agents keep their runners: reservations are
 // rebuilt, no duplicates are created, and the work completes normally.
 func TestControllerRestartAgentsReconnect(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.startController()
 	r.waitScaleSet("baremetal-linux")
 
@@ -236,7 +236,7 @@ func TestControllerRestartAgentsReconnect(t *testing.T) {
 // Draining a node (the CLI flag lives in the database) stops placement on it
 // without interrupting what already runs there.
 func TestDrainDoesNotInterruptRunningJobs(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.startController()
 	r.waitScaleSet("baremetal-linux")
 
@@ -291,7 +291,7 @@ func TestDrainDoesNotInterruptRunningJobs(t *testing.T) {
 // A runner the controller knows nothing about (left over on an agent) is stopped
 // and cleaned when the agent connects.
 func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.startController()
 	r.waitScaleSet("baremetal-linux")
 
@@ -345,7 +345,7 @@ func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
 
 	orphan := fleet.Command{Start: &fleet.StartRunner{
 		RunnerID: "rorphan", PoolID: "baremetal-linux", RunnerName: "baremetal-rorphan", Executor: "native", JIT: "x",
-		Resources: pool("p", 1).Runner,
+		Resources: pool("p").Runner,
 	}}
 	if err := ag.Handle(context.Background(), orphan); err != nil {
 		t.Fatal(err)
@@ -394,7 +394,7 @@ func TestOrphanRunnerOnAgentIsStopped(t *testing.T) {
 // Runners on a node that stays away too long are marked lost (so capacity is
 // replaced elsewhere) and revived when the node returns.
 func TestLostNodeRunnersAreRevivedOnReturn(t *testing.T) {
-	r := newRig(t, pool("baremetal-linux", 20))
+	r := newRig(t, pool("baremetal-linux"))
 	r.nodeFn = func(c *controllerConfig) { c.NodeLostAfter = 600 * time.Millisecond }
 	r.startController()
 	r.waitScaleSet("baremetal-linux")

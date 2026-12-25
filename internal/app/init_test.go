@@ -140,7 +140,7 @@ func TestBuildInitConfig(t *testing.T) {
 		}
 
 		p := cfg.Pools[0]
-		if p.Name != "baremetal-macos" || p.Executor != "native" || p.MaxRunners != 1 || p.Labels[0] != "baremetal-macos" {
+		if p.Name != "baremetal-macos" || p.Executor != "native" || p.LegacyMaxRunners != 0 || cfg.Node.MaxRunners != 0 || p.Labels[0] != "baremetal-macos" {
 			t.Fatalf("%+v", p)
 		}
 
@@ -166,7 +166,7 @@ func TestBuildInitConfig(t *testing.T) {
 		t.Parallel()
 
 		cfg, _, err := BuildInitConfig(ConfigInputs{Target: target, DataDir: "/d", GOOS: "linux", Host: linuxHost(), Executors: avail, PoolName: "ci-linux", MaxRunners: 2, AllowNativePublic: true})
-		if err != nil || cfg.Pools[0].Name != "ci-linux" || cfg.Pools[0].MaxRunners != 2 || !cfg.Security.AllowNativeOnPublicRepo {
+		if err != nil || cfg.Pools[0].Name != "ci-linux" || cfg.Node.MaxRunners != 2 || cfg.Pools[0].LegacyMaxRunners != 0 || !cfg.Security.AllowNativeOnPublicRepo {
 			t.Fatalf("%+v %v", cfg, err)
 		}
 	})

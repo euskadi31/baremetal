@@ -295,6 +295,7 @@ func runStandalone(ctx context.Context, cfg *config.Config, cc controller.Config
 	}
 
 	log.Info("baremetal standalone started", "version", cc.Version, "github", targetURLs(cc.Targets), "os", runtime.GOOS, "arch", runtime.GOARCH)
+	logDeprecations(log, cfg)
 
 	if cfg.Observability.MetricsListen != "" {
 		go func() {
@@ -351,4 +352,11 @@ var ErrNotRunning = errors.New("no controller state found: has `baremetal run` o
 type Runtime struct {
 	Log      *slog.Logger
 	Redactor *observability.Redactor
+}
+
+// logDeprecations warns about settings of cfg that are read but ignored.
+func logDeprecations(log *slog.Logger, cfg *config.Config) {
+	for _, d := range cfg.Deprecations() {
+		log.Warn("deprecated setting", "detail", d)
+	}
 }

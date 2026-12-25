@@ -17,7 +17,7 @@ import (
 func sampleStatus() controller.Status {
 	return controller.Status{
 		Version: "v1",
-		Pools:   []controller.PoolStatus{{Name: "baremetal-linux", AssignedJobs: 3, Desired: 3, Max: 4, Running: 2, Idle: 1, GitHubConnected: true}},
+		Pools:   []controller.PoolStatus{{Name: "baremetal-linux", AssignedJobs: 3, Desired: 3, Capacity: 4, Running: 2, Idle: 1, GitHubConnected: true}},
 		Nodes: []controller.NodeStatus{{
 			Name: "mini", Connected: true, Runners: 3,
 			Capacity: resources.Spec{CPU: 8000, Memory: 16 * resources.GiB, Disk: 100 * resources.GiB},
