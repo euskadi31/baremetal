@@ -87,6 +87,10 @@ func (t *treeControl) close() {
 
 func signalName(*os.ProcessState) string { return "" }
 
+// stopStrays is a no-op on Windows: every process the runner starts belongs to
+// its job object, which is terminated with it.
+func stopStrays(string) error { return nil }
+
 // killOrphan is a no-op on Windows: the job object already terminated the
 // tree when the previous agent exited.
 func killOrphan(int, string) error { return nil }

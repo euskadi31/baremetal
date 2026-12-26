@@ -392,22 +392,27 @@ func (p *process) Kill() error {
 }
 
 // Cleanup implements executor.Executor. It kills a runner process left over
-// from a previous agent run (identified by the instance pid file) so the
-// instance directory can be removed safely.
+// from a previous agent run (identified by the instance pid file), then every
+// process still running a program from the instance directory (one the job
+// started outside the runner's process group), so the instance directory can
+// be removed safely and nothing of the job outlives it.
 func (e *Executor) Cleanup(_ context.Context, instanceID string) error {
 	if !executor.ValidID(instanceID) || e.opts.WorkRoot == "" {
 		return nil
 	}
 
-	data, err := os.ReadFile(filepath.Join(e.opts.WorkRoot, instanceID, "runner.pid")) //nolint:gosec // instanceID validated
-	if err != nil {
-		return nil //nolint:nilerr // no pid file means nothing to kill
+	dir := filepath.Join(e.opts.WorkRoot, instanceID)
+
+	var errs []error
+
+	if data, err := os.ReadFile(filepath.Join(dir, "runner.pid")); err == nil { //nolint:gosec // instanceID validated
+		var pf pidFile
+		if json.Unmarshal(data, &pf) == nil && pf.PID > 0 {
+			errs = append(errs, killOrphan(pf.PID, pf.RunnerDir))
+		}
 	}
 
-	var pf pidFile
-	if json.Unmarshal(data, &pf) != nil || pf.PID <= 0 {
-		return nil
-	}
+	errs = append(errs, stopStrays(dir))
 
-	return killOrphan(pf.PID, pf.RunnerDir)
+	return errors.Join(errs...)
 }
