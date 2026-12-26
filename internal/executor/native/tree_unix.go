@@ -66,6 +66,9 @@ func signalName(ps *os.ProcessState) string {
 	return ""
 }
 
+// stopStrays kills the processes that run a program from dir (see killStrays).
+func stopStrays(dir string) error { return killStrays(dir, listExecutables, sigkill) }
+
 // killOrphan kills a leftover runner process group if pid still looks like the
 // recorded runner. The command-line check guards against PID reuse.
 func killOrphan(pid int, runnerDir string) error {

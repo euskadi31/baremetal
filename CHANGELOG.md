@@ -6,6 +6,16 @@ All notable changes are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-26
+
+### Fixed
+
+* A process a job started outside the runner's process group outlived the job. On macOS, XCTest launches the app
+  under test through launchd, so a UI test that hung or was cancelled left the app running from the deleted runner
+  directory, where it could disturb the next UI tests. Before deleting a runner directory (after every job, and for
+  leftovers when the agent starts), the agent now also kills every process whose program lies inside it (macOS and
+  Linux).
+
 ## [0.1.6] - 2026-12-25
 
 ### Changed

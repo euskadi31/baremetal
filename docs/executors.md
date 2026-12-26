@@ -45,8 +45,12 @@ agent's user, from a private copy of the verified distribution.
   (`ACTIONS_RUNNER_INPUT_JITCONFIG`), never on the command line.
 * Supervision: Unix: the runner leads its own process group and the whole group is
   signalled (SIGTERM, then SIGKILL after `stop_grace`); leftovers are killed when the
-  runner exits. Descendants that call `setsid` deliberately escape this; that is a
-  documented limit of process-level supervision.
+  runner exits. A job can also start processes outside that group: on macOS, XCTest
+  launches the app under test through launchd, and any job can call `setsid`. So before
+  deleting the runner directory, the agent also kills every process whose program lies
+  inside it (macOS and Linux). A process started from a program elsewhere (a build
+  server under the account's caches, a system tool) that left the group is not stopped;
+  that is a documented limit of process-level supervision.
 * Windows: each runner is placed in a **Job Object** with kill-on-close, so Windows
   terminates the whole tree if the agent dies. Caveats: a short window exists between
   process creation and job assignment (the runner starts no workflow processes until it
